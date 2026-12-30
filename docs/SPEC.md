@@ -1,0 +1,73 @@
+# Drawings and rules
+
+What every version of the app has in common. Numbers are those of `site/js/treatment.js` and `game.js`, which decide in case of doubt.
+
+## From photo to drawing
+
+Input: at most 1024 pixels on the longest side, sRGB. The same pixels always give the same drawing.
+
+1. Convert to Lab, where distances match what the eye sees. Lightness counts 0.7, colour 1.25.
+2. Even out texture but keep edges (edge-avoiding filter with steps 1, 2, 4, 8). Each easier level continues where the harder one stopped.
+3. Find the main colours (k-means from fixed random numbers; strong colours are picked more often) and give each pixel the nearest one.
+4. Join connected areas with their most similar neighbour: first all that are too small or too narrow, then the least important until few enough are left. Round the outlines, and join again what became too small.
+5. Choose the final palette, merge shades nobody can tell apart, stretch lightness a little and strengthen colours by 18 %. Sort so that similar colours are neighbours, from the lightest.
+6. Trace the outlines as lines shared by two areas, smooth them, and find the widest place of each area for its number. Large winding areas get up to four.
+
+| Level | Colours, at most | Areas, at most | Narrowest area, pixels | Typical areas |
+|---|---|---|---|---|
+| 1 Easy | 12 | 75 | 18 | 45 |
+| 2 Medium | 20 | 190 | 12 | 100 |
+| 3 Hard | 36 | 600 | 6 | 350 |
+
+The server leaves out pictures that make a poor drawing, judged at level 2: too much fine detail, fewer than 30 areas, or almost one colour (`suits` in `library/prepare.py`). Own photos are never refused.
+
+## Drawing file
+
+JSON, compressed with zlib (RFC 1950). One file per level, 3 to 40 KB.
+
+    {"format": 1, "level": 2, "width": 4096, "height": 2732,
+     "palette": ["#f9f9fa", …],
+     "lines": [[x, y, dx, dy, dx, dy, …], …],
+     "areas": [[colour, [[line, line, …], …], [x, y, room, …]], …]}
+
+- Units are quarters of a treatment pixel; y goes down.
+- A line starts at x, y; the rest are steps from point to point.
+- An area has the number of its colour, its closed rings, and the places of its number with the distance to the border. Line `n` is used forwards; `-n - 1` is line `n` backwards. Rings include holes: fill with the nonzero or the even-odd rule.
+- Drawn as curves: from the first point, quadratic curves with each inner point as control point, ending in the middle between it and the next one, the last curve ending in the last point. Backwards this gives the same curve, so neighbours fit without gaps.
+- The number shown is `colour + 1`.
+
+Readers check everything before use: ranges, indices, colours as `#rrggbb` (`checkedDrawing`).
+
+## Library
+
+`library/catalog.json`: `{"format": 1, "pictures": […]}`, newest first. Each picture has `id` (`p-` and 16 hexadecimal digits), `version` (10 digits), `category`, `title` by language, `width`, `height`, `areas` (per level), and optionally `author`, `source`, `license`. Files: `drawings/<id>-<level>.bin?v=<version>` and `thumbs/<id>.jpg?v=<version>` (512 pixels). Categories are `nature`, `animals`, `cities`, `art`, `space`, `food`, "" for others, or any own name.
+
+The app asks for the list at launch and at most once an hour; without an answer it goes on with the last one. Pictures no longer listed are not offered, but stay usable for drawings in progress and results, which carry their own copy.
+
+## Colouring
+
+A game: `picture`, `mode`, `drawing`, `steps`, `hints`, `seconds`. One game per picture; starting over replaces it after a question. Saved after every step.
+
+**By numbers** (`numbers`). `steps` are area indices in the order filled.
+- One colour is always chosen; its unfilled areas are marked with a pattern.
+- A tap fills the area hit if it has the chosen colour, otherwise the nearest one of that colour within 16 points. The colour spreads from the finger.
+- A tap on an area of another colour fills nothing; that colour's pot moves to point itself out.
+- Holding a finger on an area chooses its colour.
+- When a colour is done, its pot is ticked, a sound plays, and the next unfinished colour is chosen.
+- Hint: circles the smallest unfilled area of the chosen colour, moving and zooming only if needed. Counted.
+- Done when every area is filled.
+
+**Free** (`free`). `steps` are `[area, "#rrggbb" or null]`.
+- Any colour on any area: the drawing's own, 76 others, or any from the system's picker. Eraser, undo and redo without limit. A new step ends what could be redone.
+- Holding a finger on a coloured area picks up its colour.
+- Done when the player says so.
+
+**The page.** Starts as large as possible, with the buttons above or beside it, whichever leaves more room. One finger moves, two zoom, up to 14 times. It never leaves the screen: whole when small, otherwise always under the middle. Numbers under 7 points are not shown until zoomed.
+
+**The end.** The result is saved first. Buttons disappear; the drawing is coloured in once more in 4.5 seconds, in the player's order; outlines vanish. Then one of four shows (confetti, balloons, fireworks, stars), never the same twice in a row, for 3.5 seconds alone and then behind a message, with the whole picture visible above it. A tap after 0.8 seconds skips. With reduced motion there is neither replay nor show.
+
+**Drawing of the day.** Same rules as the jigsaw's: chosen once per day and remembered on the device, new pictures first, finished ones last. Adding pictures never changes it. The next 50 are chosen in advance, so that they can be stored.
+
+## Backup
+
+JSON: `{"format": "coloring-backup", "version": 1, "settings": {…}, "games": […], "finished": […], "photos": […]}`. Drawings and small pictures are base64. Reading it plays all steps again and drops what does not follow the rules. Restoring adds to what is there; for the same picture the later game stays. Own pictures are stored as their three drawings; the photo itself is not kept.

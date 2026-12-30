@@ -1,0 +1,24 @@
+# Makes the drawings for the coloring app. Change the two paths on the left and create both folders, then either
+#   docker compose up -d --build                         watch the folder all the time, or
+#   docker compose run --rm --build coloring-library /input /output --once      prepare what is there and stop
+services:
+  coloring-library:
+    build: .
+    restart: unless-stopped
+    # Must be able to read the first folder and write the second one.
+    user: "1000:1000"
+    volumes:
+      - /srv/pictures:/input:ro
+      - /var/www/html/coloriage/library:/output
+    environment:
+      WATCH_SECONDS: "60"
+      # Pictures treated at the same time; each takes a processor for a few seconds and about 200 MB.
+      WORKERS: "1"
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    pids_limit: 64

@@ -1,0 +1,464 @@
+// Turns a photo into a drawing to colour in. Plain calculation without any browser feature: the same file runs in the browser
+// (own photos), in the server's container and later in the iPad app. The same pixels always give the same drawing.
+// docs/SPEC.md describes the result.
+
+/** The picture is worked on at this size. Coordinates in the drawing are in quarters of these pixels. */
+export const LONGEST = 1024;
+export const UNITS = 4;
+/** Easy, medium, hard: most colours, most areas, half the width of the narrowest area, how similar neighbours are joined in any case, smoothing of the photo and of the outlines. */
+export const LEVELS = {
+  1: { colours: 12, areas: 75, radius: 9, sigmas: [7, 13, 18], similar: 45, round: 4, steps: 3, soft: 3 },
+  2: { colours: 20, areas: 190, radius: 6, sigmas: [7, 13], similar: 40, round: 3, steps: 3, soft: 2.4 },
+  3: { colours: 36, areas: 600, radius: 3.2, sigmas: [7], similar: 18, round: 2, steps: 2, soft: 1.8 },
+};
+
+/** Numbers that look random but are always the same (mulberry32). */
+function random(seed) {
+  return () => {
+    seed = seed + 0x6d2b79f5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+// Colours as people see them: L lightness, a green to red, b blue to yellow. Distances then match what the eye notices.
+function toLab(data, count) {
+  const linear = Float32Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  const root = (v) => (v > 0.008856 ? Math.cbrt(v) : 7.787 * v + 16 / 116);
+  const L = new Float32Array(count), A = new Float32Array(count), B = new Float32Array(count);
+  for (let i = 0, p = 0; i < count; i++, p += 4) {
+    const r = linear[data[p]], g = linear[data[p + 1]], b = linear[data[p + 2]];
+    const x = root((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.9505), y = root(0.2126 * r + 0.7152 * g + 0.0722 * b), z = root((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.089);
+    L[i] = 116 * y - 16; A[i] = 500 * (x - y); B[i] = 200 * (y - z);
+  }
+  return [L, A, B];
+}
+function toHex([l, a, b]) {
+  const y = (l + 16) / 116, x = y + a / 500, z = y - b / 200, cube = (v) => (v ** 3 > 0.008856 ? v ** 3 : (v - 16 / 116) / 7.787);
+  const X = 0.9505 * cube(x), Y = cube(y), Z = 1.089 * cube(z);
+  return `#${[3.2406 * X - 1.5372 * Y - 0.4986 * Z, -0.9689 * X + 1.8758 * Y + 0.0415 * Z, 0.0557 * X - 0.204 * Y + 1.057 * Z].map((v) => {
+    const c = Math.min(1, Math.max(0, v)), s = c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055;
+    return Math.round(s * 255).toString(16).padStart(2, "0");
+  }).join("")}`;
+}
+
+/** Evens out texture but keeps edges: neighbours further and further away count, if their colour is similar. */
+function smooth([L, A, B], width, height, sigma) {
+  const KERNEL = [1 / 16, 1 / 4, 3 / 8, 1 / 4, 1 / 16], table = new Float32Array(1024), most = 9 * sigma * sigma;
+  for (let i = 0; i < 1024; i++) table[i] = Math.exp(-(i / 1024) * 4.5);
+  const factor = 1023 / most;
+  for (const step of [1, 2, 4, 8]) {
+    const l2 = new Float32Array(L.length), a2 = new Float32Array(L.length), b2 = new Float32Array(L.length);
+    for (let y = 0, i = 0; y < height; y++) {
+      for (let x = 0; x < width; x++, i++) {
+        const l = L[i], a = A[i], b = B[i];
+        let sl = 0, sa = 0, sb = 0, sum = 0;
+        for (let v = -2; v <= 2; v++) {
+          const yy = y + v * step;
+          if (yy < 0 || yy >= height) continue;
+          const row = yy * width, kv = KERNEL[v + 2];
+          for (let u = -2; u <= 2; u++) {
+            const xx = x + u * step;
+            if (xx < 0 || xx >= width) continue;
+            const j = row + xx, dl = L[j] - l, da = A[j] - a, db = B[j] - b, d = dl * dl + da * da + db * db;
+            if (d >= most) continue;
+            const w = kv * KERNEL[u + 2] * table[d * factor | 0];
+            sl += w * L[j]; sa += w * A[j]; sb += w * B[j]; sum += w;
+          }
+        }
+        l2[i] = sl / sum; a2[i] = sa / sum; b2[i] = sb / sum;
+      }
+    }
+    L = l2; A = a2; B = b2;
+  }
+  return [L, A, B];
+}
+
+// Lightness counts a little less than colour: a shadow on a wall is still the wall.
+const WL = 0.7, WC = 1.25;
+const apart = (p, q) => ((p[0] - q[0]) * WL) ** 2 + ((p[1] - q[1]) * WC) ** 2 + ((p[2] - q[2]) * WC) ** 2;
+
+/** The `k` colours that describe weighted `points` best. */
+function palette(points, weights, k, next) {
+  const total = weights.reduce((s, w) => s + w, 0), centres = [];
+  const near = new Float64Array(points.length).fill(Infinity);
+  let at = next() * total, first = 0;
+  while (first < points.length - 1 && (at -= weights[first]) > 0) first++;
+  centres.push(points[first]);
+  while (centres.length < k) {
+    let sum = 0;
+    for (let i = 0; i < points.length; i++) { near[i] = Math.min(near[i], apart(points[i], centres.at(-1))); sum += near[i] * weights[i]; }
+    if (sum < 1e-6) break;
+    let left = next() * sum, i = 0;
+    while (i < points.length - 1 && (left -= near[i] * weights[i]) > 0) i++;
+    centres.push(points[i]);
+  }
+  for (let round = 0; round < 25; round++) {
+    const sums = centres.map(() => [0, 0, 0, 0]);
+    for (let i = 0; i < points.length; i++) {
+      const s = sums[closest(points[i], centres)], w = weights[i], p = points[i];
+      s[0] += p[0] * w; s[1] += p[1] * w; s[2] += p[2] * w; s[3] += w;
+    }
+    let moved = 0;
+    sums.forEach((s, c) => { if (!s[3]) return; const now = [s[0] / s[3], s[1] / s[3], s[2] / s[3]]; moved = Math.max(moved, apart(now, centres[c])); centres[c] = now; });
+    if (moved < 0.05) break;
+  }
+  return centres;
+}
+function closest(p, centres) {
+  let best = 0, distance = Infinity;
+  for (let c = 0; c < centres.length; c++) { const d = apart(p, centres[c]); if (d < distance) { distance = d; best = c; } }
+  return best;
+}
+
+/** Gives every pixel at a border the value most common around it, several times: outlines get rounder, crumbs vanish. */
+function rounded(map, width, height, radius, times) {
+  const around = [];
+  for (let y = -radius; y <= radius; y++) for (let x = -radius; x <= radius; x++) if (x * x + y * y <= radius * radius + 1) around.push([x, y]);
+  const counts = new Map();
+  for (let turn = 0; turn < times; turn++) {
+    const now = Int32Array.from(map);
+    for (let y = 0, i = 0; y < height; y++) {
+      for (let x = 0; x < width; x++, i++) {
+        const own = map[i];
+        if (!((x > 0 && map[i - 1] !== own) || (x < width - 1 && map[i + 1] !== own) || (y > 0 && map[i - width] !== own) || (y < height - 1 && map[i + width] !== own))) continue;
+        counts.clear();
+        let best = own, most = 0;
+        for (const [u, v] of around) {
+          const xx = x + u, yy = y + v;
+          if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
+          const value = map[yy * width + xx], n = (counts.get(value) ?? 0) + 1;
+          counts.set(value, n);
+          if (n > most || (n === most && value === own)) { most = n; best = value; }
+        }
+        now[i] = best;
+      }
+    }
+    map = now;
+  }
+  return map;
+}
+
+/** Numbers the connected areas of equal value. */
+function connected(map, width, height) {
+  const areas = new Int32Array(map.length).fill(-1), stack = new Int32Array(map.length);
+  let count = 0;
+  for (let start = 0; start < map.length; start++) {
+    if (areas[start] >= 0) continue;
+    const value = map[start];
+    let top = 0;
+    stack[top++] = start;
+    areas[start] = count;
+    const visit = (j) => { if (areas[j] < 0 && map[j] === value) { areas[j] = count; stack[top++] = j; } };
+    while (top) {
+      const i = stack[--top], x = i % width;
+      if (x > 0) visit(i - 1);
+      if (x < width - 1) visit(i + 1);
+      if (i >= width) visit(i - width);
+      if (i < map.length - width) visit(i + width);
+    }
+    count++;
+  }
+  return { areas, count };
+}
+
+/** Distance of every pixel to the next other area or the edge of the picture, in thirds of a pixel. */
+function depths(areas, width, height) {
+  const d = new Int32Array(areas.length).fill(1 << 28);
+  for (let y = 0, i = 0; y < height; y++) {
+    for (let x = 0; x < width; x++, i++) {
+      const a = areas[i];
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1 || areas[i - 1] !== a || areas[i + 1] !== a || areas[i - width] !== a || areas[i + width] !== a) d[i] = 2;
+      else d[i] = Math.min(d[i - 1] + 3, d[i - width] + 3, d[i - width - 1] + 4, d[i - width + 1] + 4);
+    }
+  }
+  for (let y = height - 2; y > 0; y--) {
+    for (let x = width - 2, i = y * width + x; x > 0; x--, i--) d[i] = Math.min(d[i], d[i + 1] + 3, d[i + width] + 3, d[i + width + 1] + 4, d[i + width - 1] + 4);
+  }
+  return d;
+}
+
+class Heap {
+  items = [];
+  push(item) {
+    const h = this.items;
+    let i = h.push(item) - 1;
+    while (i > 0) { const up = i - 1 >> 1; if (h[up].key <= item.key) break; h[i] = h[up]; i = up; }
+    h[i] = item;
+  }
+  pop() {
+    const h = this.items, first = h[0], last = h.pop();
+    if (h.length) {
+      let i = 0;
+      for (;;) {
+        let down = 2 * i + 1;
+        if (down >= h.length) break;
+        if (down + 1 < h.length && h[down + 1].key < h[down].key) down++;
+        if (h[down].key >= last.key) break;
+        h[i] = h[down]; i = down;
+      }
+      h[i] = last;
+    }
+    return first;
+  }
+}
+
+/** Joins areas with their most similar neighbour: all that are too small, then the least important ones until few enough are left. */
+function joined({ areas, count }, lab, width, { most, radius, similar }) {
+  const size = new Float64Array(count), colour = Array.from({ length: count }, () => [0, 0, 0]), next = Array.from({ length: count }, () => new Map());
+  for (let i = 0; i < areas.length; i++) { const a = areas[i], c = colour[a]; size[a]++; c[0] += lab[0][i]; c[1] += lab[1][i]; c[2] += lab[2][i]; }
+  colour.forEach((c, a) => { for (let j = 0; j < 3; j++) c[j] /= size[a]; });
+  const touch = (a, b) => { if (a !== b) { next[a].set(b, (next[a].get(b) ?? 0) + 1); next[b].set(a, (next[b].get(a) ?? 0) + 1); } };
+  for (let i = 0; i < areas.length; i++) { if ((i + 1) % width) touch(areas[i], areas[i + 1]); if (i + width < areas.length) touch(areas[i], areas[i + width]); }
+
+  // How wide each area is at its widest place, before anything is joined. Joining only makes it wider.
+  const deepest = new Float64Array(count), d = depths(areas, width, areas.length / width);
+  for (let i = 0; i < areas.length; i++) if (d[i] > deepest[areas[i]]) deepest[areas[i]] = d[i];
+  const parent = Int32Array.from({ length: count }, (_, i) => i), version = new Int32Array(count), gone = new Uint8Array(count), heap = new Heap();
+  const smallest = (2 * radius) ** 2 * 1.3;
+  const rate = (a) => {
+    let border = 0, best = -1, distance = Infinity;
+    for (const n of next[a].values()) border += n;
+    for (const [b, n] of next[a]) { const e = Math.sqrt(apart(colour[a], colour[b])) - 0.15 * Math.min(40, 100 * n / border); if (e < distance) { distance = e; best = b; } }
+    if (best < 0) return;
+    const small = size[a] < smallest || (deepest[a] / 3 < radius && size[a] / border < radius * 0.8);
+    const key = small ? size[a] * 1e-7 : 1 + (Math.sqrt(apart(colour[a], colour[best])) + 4) * Math.sqrt(Math.min(size[a], size[best]));
+    heap.push({ key, a, best, version: version[a], small });
+  };
+  for (let a = 0; a < count; a++) rate(a);
+  let left = count;
+  while (heap.items.length) {
+    const { a, best, version: v, small } = heap.pop();
+    if (gone[a] || v !== version[a]) continue;
+    if (gone[best]) { version[a]++; rate(a); continue; }
+    if (!small && left <= most && apart(colour[a], colour[best]) > similar) continue;
+    const [from, to] = size[a] > size[best] ? [best, a] : [a, best], sum = size[from] + size[to];
+    for (let j = 0; j < 3; j++) colour[to][j] = (colour[from][j] * size[from] + colour[to][j] * size[to]) / sum;
+    size[to] = sum;
+    deepest[to] = Math.max(deepest[to], deepest[from]);
+    for (const [b, n] of next[from]) {
+      next[b].delete(from);
+      if (b !== to) { next[to].set(b, (next[to].get(b) ?? 0) + n); next[b].set(to, (next[b].get(to) ?? 0) + n); }
+    }
+    next[from].clear();
+    gone[from] = 1; parent[from] = to; left--; version[to]++;
+    rate(to);
+  }
+  const root = (a) => { while (parent[a] !== a) a = parent[a]; return a; }, names = new Map(), result = new Int32Array(areas.length);
+  for (let i = 0; i < areas.length; i++) { const r = root(areas[i]); let n = names.get(r); if (n === undefined) names.set(r, n = names.size); result[i] = n; }
+  return { areas: result, count: names.size, colours: [...names.keys()].map((r) => colour[r]), sizes: [...names.keys()].map((r) => size[r]) };
+}
+
+/** Orders colours so that similar ones are next to each other, from the lightest. */
+function sorted(colours) {
+  const left = colours.map((colour, index) => ({ colour, index })), order = [];
+  let at = left.reduce((best, c) => (c.colour[0] > best.colour[0] ? c : best));
+  while (at) {
+    order.push(at.index);
+    left.splice(left.indexOf(at), 1);
+    const from = at.colour;
+    at = left.reduce((best, c) => (!best || apart(from, c.colour) < apart(from, best.colour) ? c : best), null);
+  }
+  return order;
+}
+
+/** Makes dull and dark pictures friendlier: uses the whole range from dark to light and slightly stronger colours. */
+function friendly(colours, sizes) {
+  const order = colours.map((_, i) => i).sort((i, j) => colours[i][0] - colours[j][0]), all = sizes.reduce((s, n) => s + n, 0);
+  const at = (part) => { let sum = 0; for (const i of order) { sum += sizes[i]; if (sum >= part * all) return colours[i][0]; } return 100; };
+  const low = at(0.03), high = Math.max(at(0.97), low + 20), to = [Math.min(Math.max(low, 17), 35), Math.max(high, 88)], gain = Math.min(1.5, (to[1] - to[0]) / (high - low));
+  const middle = at(0.5) < 40 ? 0.82 : 1;
+  return colours.map(([l, a, b]) => {
+    const t = Math.max(0, Math.min(1.1, (l - low) * gain / (to[1] - to[0])));
+    return [Math.min(98, to[0] + t ** middle * (to[1] - to[0])), a * 1.18, b * 1.18];
+  });
+}
+
+/** The outlines as lines shared by two areas each, so that neighbours always fit together exactly. */
+function outlines(areas, width, height, soft) {
+  const W = width + 1, at = (x, y) => (x < 0 || y < 0 || x >= width || y >= height ? -1 : areas[y * width + x]);
+  // From each corner of a pixel, bits for the directions in which a border runs: right 1, down 2, left 4, up 8.
+  const ways = new Uint8Array(W * (height + 1));
+  for (let y = 0; y <= height; y++) {
+    for (let x = 0; x <= width; x++) {
+      const i = y * W + x;
+      if (x < width && at(x, y - 1) !== at(x, y)) { ways[i] |= 1; ways[i + 1] |= 4; }
+      if (y < height && at(x - 1, y) !== at(x, y)) { ways[i] |= 2; ways[i + W] |= 8; }
+    }
+  }
+  const STEP = { 1: 1, 2: W, 4: -1, 8: -W }, BACK = { 1: 4, 2: 8, 4: 1, 8: 2 }, single = (bits) => (bits & bits - 1) === 0;
+  const isCorner = (i) => { const x = i % W, y = (i - x) / W; return (x === 0 || x === width) && (y === 0 || y === height); };
+  const isNode = (i) => { const b = ways[i], pair = b & b - 1; return isCorner(i) || !(pair && single(pair)); };
+  const used = new Uint8Array(ways.length), lines = [];
+  const follow = (start, way) => {
+    const points = [start], x = start % W, y = (start - x) / W;
+    // Left and right of the first step.
+    const [left, right] = way === 1 ? [at(x, y - 1), at(x, y)] : way === 4 ? [at(x - 1, y), at(x - 1, y - 1)] : way === 2 ? [at(x, y), at(x - 1, y)] : [at(x - 1, y - 1), at(x, y - 1)];
+    let i = start;
+    for (;;) {
+      used[i] |= way;
+      i += STEP[way];
+      used[i] |= BACK[way];
+      points.push(i);
+      if (i === start || isNode(i)) break;
+      way = ways[i] & ~BACK[way];
+    }
+    lines.push({ left, right, points });
+  };
+  for (let i = 0; i < ways.length; i++) if (ways[i] && isNode(i)) for (const way of [1, 2, 4, 8]) if (ways[i] & way && !(used[i] & way)) follow(i, way);
+  for (let i = 0; i < ways.length; i++) if (ways[i] && !used[i]) follow(i, ways[i] & -ways[i]);
+  return lines.map(({ left, right, points }) => {
+    let line = points.map((i) => [i % W, Math.floor(i / W)]);
+    if (left < 0 || right < 0) line = [line[0], line.at(-1)];
+    else line = simplified(softened(line, soft, isNode(points[0])), 0.3);
+    return { left, right, start: points[0], end: points.at(-1), line: line.map(([x, y]) => [Math.round(x * UNITS), Math.round(y * UNITS)]) };
+  });
+}
+/** Takes the steps of the pixels out of a line. Its ends stay, except in a closed one that touches no other line. */
+function softened(line, sigma, fixed) {
+  const n = line.length - 1, closed = !fixed && line[0][0] === line[n][0] && line[0][1] === line[n][1], reach = Math.ceil(sigma * 2.5);
+  if (n < 2) return line;
+  const result = [];
+  for (let i = 0; i <= n; i++) {
+    const span = closed ? Math.min(reach, n >> 1) : Math.min(reach, i, n - i);
+    let x = 0, y = 0, sum = 0;
+    for (let j = -span; j <= span; j++) { const p = line[closed ? (i + j + n) % n : i + j], w = Math.exp(-j * j / (2 * sigma * sigma)); x += p[0] * w; y += p[1] * w; sum += w; }
+    result.push([x / sum, y / sum]);
+  }
+  return result;
+}
+/** Leaves out points that hardly matter (Douglas and Peucker). */
+function simplified(line, tolerance) {
+  const keep = new Uint8Array(line.length), n = line.length - 1, parts = [];
+  keep[0] = keep[n] = 1;
+  if (line[0][0] === line[n][0] && line[0][1] === line[n][1] && n > 3) { const a = Math.round(n / 3), b = Math.round(2 * n / 3); keep[a] = keep[b] = 1; parts.push([0, a], [a, b], [b, n]); } else parts.push([0, n]);
+  while (parts.length) {
+    const [from, to] = parts.pop(), [x0, y0] = line[from], dx = line[to][0] - x0, dy = line[to][1] - y0, length = Math.hypot(dx, dy);
+    let most = tolerance, at = -1;
+    for (let i = from + 1; i < to; i++) {
+      const px = line[i][0] - x0, py = line[i][1] - y0, d = length < 1e-6 ? Math.hypot(px, py) : Math.abs(px * dy - py * dx) / length;
+      if (d > most) { most = d; at = i; }
+    }
+    if (at > 0) { keep[at] = 1; parts.push([from, at], [at, to]); }
+  }
+  return line.filter((_, i) => keep[i]);
+}
+
+/** For each area the closed lines around it, as numbers of `lines`; ~n is line n backwards. The area is always on the right. */
+function rings(lines, count) {
+  const mine = Array.from({ length: count }, () => []);
+  lines.forEach(({ left, right, start, end }, n) => { if (right >= 0) mine[right].push({ n, start, end }); if (left >= 0) mine[left].push({ n: ~n, start: end, end: start }); });
+  return mine.map((parts) => {
+    const from = new Map(), result = [];
+    for (const p of parts) { if (!from.has(p.start)) from.set(p.start, []); from.get(p.start).push(p); }
+    for (const first of parts) {
+      if (first.used) continue;
+      const ring = [];
+      for (let p = first; p && !p.used;) { p.used = true; ring.push(p.n); p = from.get(p.end)?.find((q) => !q.used); }
+      result.push(ring);
+    }
+    return result;
+  });
+}
+
+/** Where each area's number goes: its widest place, in a large winding area also others far from it. As x, y, room in units. */
+function places(areas, count, width, height) {
+  const d = depths(areas, width, height), order = Array.from({ length: count }, () => []);
+  // Only the ridges, where no neighbour is further inside.
+  for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) {
+    if ((x && d[i - 1] > d[i]) || (x < width - 1 && d[i + 1] > d[i]) || (y && d[i - width] > d[i]) || (y < height - 1 && d[i + width] > d[i])) continue;
+    order[areas[i]].push(i);
+  }
+  return order.map((ridge) => {
+    ridge.sort((i, j) => d[j] - d[i] || i - j);
+    const found = [];
+    for (const i of ridge) {
+      if (found.length === 4 || d[i] < d[ridge[0]] * 0.5 || (found.length && d[i] < 24)) break;
+      const x = i % width, y = (i - x) / width;
+      if (found.every(([u, v]) => Math.hypot(u - x, v - y) > 230)) found.push([x, y, d[i] / 3]);
+    }
+    return found.flatMap(([x, y, r]) => [Math.round((x + 0.5) * UNITS), Math.round((y + 0.5) * UNITS), Math.max(1, Math.round(r * UNITS))]);
+  });
+}
+
+/** One photo, to be turned into several drawings. `data` holds red, green, blue and one unused value per pixel. */
+export class Treatment {
+  constructor({ data, width, height }) {
+    if (Math.max(width, height) > LONGEST || Math.min(width, height) < 100) throw new Error(`Unexpected size ${width} x ${height}`);
+    Object.assign(this, { width, height, lab: toLab(data, width * height), softer: [] });
+  }
+
+  /** The photo without its texture. Each step continues the one before. */
+  even(steps) {
+    for (let i = this.softer.length; i < steps; i++) this.softer.push(smooth(this.softer[i - 1] ?? this.lab, this.width, this.height, LEVELS[1].sigmas[i]));
+    return this.softer[steps - 1];
+  }
+
+  /** Gives { drawing, flat, facts }: the drawing, its colour number per pixel, and what `suits` judges. */
+  draw(level) {
+    const { colours, areas: most, radius, similar, sigmas, round, steps, soft } = LEVELS[level], { width, height } = this, count = width * height;
+    const lab = this.even(sigmas.length), next = random(7 + level);
+    // Strong colours are picked more often: the small red bird matters more than its share of the picture.
+    const points = [], weights = [];
+    for (let i = 0; i < 9000; i++) { const p = next() * count | 0, c = [lab[0][p], lab[1][p], lab[2][p]]; points.push(c); weights.push(1 + Math.hypot(c[1], c[2]) / 18); }
+    const first = palette(points, weights, Math.round(colours * 1.3), next);
+    let map = new Int32Array(count);
+    for (let i = 0; i < count; i++) map[i] = closest([lab[0][i], lab[1][i], lab[2][i]], first);
+    map = rounded(map, width, height, 2, 2);
+    const raw = connected(map, width, height);
+    let result = joined(raw, lab, width, { most, radius, similar });
+    // Rounding may cut an area at a narrow place, so what is too small afterwards is joined again.
+    result = joined(connected(rounded(result.areas, width, height, round, steps), width, height), lab, width, { most, radius, similar });
+
+    let final = palette(result.colours, result.sizes.map((s) => Math.sqrt(s)), colours, next);
+    // Two shades nobody can tell apart become one.
+    for (;;) {
+      let pair = null, distance = (level === 3 ? 5.5 : 7) ** 2;
+      for (let i = 0; i < final.length; i++) for (let j = 0; j < i; j++) { const d = apart(final[i], final[j]); if (d < distance) { distance = d; pair = [j, i]; } }
+      if (!pair) break;
+      final[pair[0]] = final[pair[0]].map((v, i) => (v + final[pair[1]][i]) / 2);
+      final.splice(pair[1], 1);
+    }
+    const flat = new Int32Array(count), chosen = result.colours.map((c) => closest(c, final));
+    for (let i = 0; i < count; i++) flat[i] = chosen[result.areas[i]];
+    // Neighbours of the same colour are one area now.
+    const { areas, count: total } = connected(flat, width, height);
+    const used = [...new Set(flat)], sizes = final.map(() => 0);
+    for (const c of flat) sizes[c]++;
+    const order = sorted(used.map((c) => final[c])).map((i) => used[i]), number = new Map(order.map((c, i) => [c, i]));
+    for (let i = 0; i < count; i++) flat[i] = number.get(flat[i]);
+    const shown = friendly(order.map((c) => final[c]), order.map((c) => sizes[c])).map(toHex);
+
+    const lines = outlines(areas, width, height, soft), around = rings(lines, total), labels = places(areas, total, width, height), colourOf = new Int32Array(total);
+    for (let i = 0; i < count; i++) colourOf[areas[i]] = flat[i];
+    let error = 0, border = 0;
+    for (let i = 0; i < count; i += 3) error += Math.sqrt(apart([this.lab[0][i], this.lab[1][i], this.lab[2][i]], final[order[flat[i]]]));
+    for (let i = 0; i < count - width; i++) { if (areas[i] !== areas[i + width]) border++; if (areas[i] !== areas[i + 1]) border++; }
+    const mean = [0, 1, 2].map((j) => order.reduce((s, c) => s + final[c][j] * sizes[c], 0) / count);
+    return {
+      drawing: {
+        format: 1, level, width: width * UNITS, height: height * UNITS, palette: shown,
+        // Each line as its first point and then the way to the next.
+        lines: lines.map(({ line }) => line.flatMap(([x, y], i) => (i ? [x - line[i - 1][0], y - line[i - 1][1]] : [x, y]))),
+        areas: around.map((r, a) => [colourOf[a], r, labels[a]]),
+      },
+      flat,
+      facts: {
+        areas: total, colours: order.length, error: error / (count / 3), pieces: raw.count, border: border / Math.sqrt(count) / Math.sqrt(total),
+        spread: Math.sqrt(order.reduce((s, c) => s + apart(final[c], mean) * sizes[c], 0) / count), light: mean[0],
+      },
+    };
+  }
+}
+
+/** The coloured drawing as a small picture, red, green, blue, 255 per pixel, half as large as the photo. */
+export function miniature({ drawing, flat }, width, height) {
+  const w = width >> 1, h = height >> 1, data = new Uint8ClampedArray(w * h * 4).fill(255);
+  const colours = drawing.palette.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = 2 * y * width + 2 * x, four = [flat[i], flat[i + 1], flat[i + width], flat[i + width + 1]], line = four.every((c) => c === four[0]) ? 1 : 0.62;
+    for (let j = 0; j < 3; j++) data[(y * w + x) * 4 + j] = (colours[four[0]][j] + colours[four[1]][j] + colours[four[2]][j] + colours[four[3]][j]) / 4 * line;
+  }
+  return { data, width: w, height: h };
+}
