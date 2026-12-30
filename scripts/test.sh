@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs all tests, or only the suites named: treatment, rules, play, lines, library, offline, container. Everything runs in Docker, without network.
-# The browser tests want about 2 GB of memory. Once, with network: scripts/test.sh prepare
+# The browser tests want 2 GB of memory (MEMORY) or more, so GitHub runs them all at each push. Once, with network: scripts/test.sh prepare
 set -euo pipefail
 cd "$(dirname "$0")/.."
 IMAGE=mcr.microsoft.com/playwright:v1.56.1-noble
@@ -22,7 +22,7 @@ for suite in "$@"; do
     docker run "${as_me[@]}" --network none -v "$PWD/tests:/tests:ro" --entrypoint python3 coloring-library -B /tests/library_test.py
   else
     # One process per suite, so that the browser starts with free memory.
-    docker run "${as_me[@]}" --network none --memory 2000m --shm-size 600m -e PLAYWRIGHT_DIR=/pw -v "$PWD:/w" -v "$PWD/.work/pw:/pw:ro" -w /w "$IMAGE" \
+    docker run "${as_me[@]}" --network none --memory "${MEMORY:-2000m}" --shm-size 600m -e PLAYWRIGHT_DIR=/pw -v "$PWD:/w" -v "$PWD/.work/pw:/pw:ro" -w /w "$IMAGE" \
       node --test --test-timeout=600000 --test-reporter=spec ${ONLY:+--test-name-pattern="$ONLY"} "tests/$suite.test.mjs"
   fi
 done
