@@ -43,7 +43,7 @@ Reads and writes the backup format of the web app, so that a player can move fro
 
 - `ColoringCore`: the rules from `tests/rules.test.mjs`, all bundled drawings valid and drawn without gaps, vectors for the treatment, a web backup as a fixture.
 - App: fill by numbers to the end, free colouring with undo, continue after restart, own photo, server unreachable, French, upright and sideways, screenshots of each.
-- Speed, with 600 areas on the iPad Air 3: 60 frames per second while moving, exact picture within 0.1 seconds after the fingers rest, opening a drawing in under 0.5 seconds, less than 300 MB of memory.
+- Speed, with 1100 areas on the iPad Air 3: 60 frames per second while moving, exact picture within 0.1 seconds after the fingers rest, opening a drawing in under 0.5 seconds, less than 300 MB of memory.
 
 ## Open
 

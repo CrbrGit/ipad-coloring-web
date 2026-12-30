@@ -5,11 +5,20 @@
 /** The picture is worked on at this size. Coordinates in the drawing are in quarters of these pixels. */
 export const LONGEST = 1024;
 export const UNITS = 4;
-/** Easy, medium, hard: most colours, most areas, half the width of the narrowest area, how similar neighbours are joined in any case, smoothing of the photo and of the outlines. */
+/** Raise when drawings come out differently: the container then makes all of its own again. */
+export const EDITION = 2;
+/** Smoothing of the photo, each step after the one before. */
+const SIGMAS = [7, 13, 18];
+/**
+ * Easy, medium, hard: most colours, how different they are at least, most areas, half the width of the narrowest area, how
+ * similar neighbours are joined in any case, steps of SIGMAS, rounding of the areas and smoothing of the outlines.
+ * 0 is only for judging whether a photo makes a good drawing.
+ */
 export const LEVELS = {
-  1: { colours: 12, areas: 75, radius: 9, sigmas: [7, 13, 18], similar: 45, round: 4, steps: 3, soft: 3 },
-  2: { colours: 20, areas: 190, radius: 6, sigmas: [7, 13], similar: 40, round: 3, steps: 3, soft: 2.4 },
-  3: { colours: 36, areas: 600, radius: 3.2, sigmas: [7], similar: 18, round: 2, steps: 2, soft: 1.8 },
+  0: { colours: 20, apart: 7, areas: 190, radius: 6, similar: 40, even: 2, round: 3, steps: 3, soft: 2.4 },
+  1: { colours: 48, apart: 4, areas: 170, radius: 6.5, similar: 14, even: 2, round: 3, steps: 3, soft: 2.6 },
+  2: { colours: 95, apart: 3, areas: 480, radius: 4, similar: 8, even: 1, round: 2, steps: 3, soft: 2 },
+  3: { colours: 150, apart: 2.2, areas: 1100, radius: 2.8, similar: 4, even: 1, round: 2, steps: 2, soft: 1.6 },
 };
 
 /** Numbers that look random but are always the same (mulberry32). */
@@ -391,17 +400,17 @@ export class Treatment {
 
   /** The photo without its texture. Each step continues the one before. */
   even(steps) {
-    for (let i = this.softer.length; i < steps; i++) this.softer.push(smooth(this.softer[i - 1] ?? this.lab, this.width, this.height, LEVELS[1].sigmas[i]));
+    for (let i = this.softer.length; i < steps; i++) this.softer.push(smooth(this.softer[i - 1] ?? this.lab, this.width, this.height, SIGMAS[i]));
     return this.softer[steps - 1];
   }
 
   /** Gives { drawing, flat, facts }: the drawing, its colour number per pixel, and what `suits` judges. */
   draw(level) {
-    const { colours, areas: most, radius, similar, sigmas, round, steps, soft } = LEVELS[level], { width, height } = this, count = width * height;
-    const lab = this.even(sigmas.length), next = random(7 + level);
+    const { colours, apart: different, areas: most, radius, similar, even, round, steps, soft } = LEVELS[level], { width, height } = this, count = width * height;
+    const lab = this.even(even), next = random(7 + level);
     // Strong colours are picked more often: the small red bird matters more than its share of the picture.
     const points = [], weights = [];
-    for (let i = 0; i < 9000; i++) { const p = next() * count | 0, c = [lab[0][p], lab[1][p], lab[2][p]]; points.push(c); weights.push(1 + Math.hypot(c[1], c[2]) / 18); }
+    for (let i = 0; i < Math.max(9000, colours * 100); i++) { const p = next() * count | 0, c = [lab[0][p], lab[1][p], lab[2][p]]; points.push(c); weights.push(1 + Math.hypot(c[1], c[2]) / 18); }
     const first = palette(points, weights, Math.round(colours * 1.3), next);
     let map = new Int32Array(count);
     for (let i = 0; i < count; i++) map[i] = closest([lab[0][i], lab[1][i], lab[2][i]], first);
@@ -411,31 +420,39 @@ export class Treatment {
     // Rounding may cut an area at a narrow place, so what is too small afterwards is joined again.
     result = joined(connected(rounded(result.areas, width, height, round, steps), width, height), lab, width, { most, radius, similar });
 
-    let final = palette(result.colours, result.sizes.map((s) => Math.sqrt(s)), colours, next);
-    // Two shades nobody can tell apart become one.
+    const plain = palette(result.colours, result.sizes.map((s) => Math.sqrt(s)), colours, next), chosen = result.colours.map((c) => closest(c, plain));
+    const shares = plain.map(() => 0);
+    chosen.forEach((c, a) => { shares[c] += result.sizes[a]; });
+    const final = friendly(plain, shares), into = final.map((_, i) => i);
+    // Two shades nobody can tell apart become one, the more common of them.
     for (;;) {
-      let pair = null, distance = (level === 3 ? 5.5 : 7) ** 2;
-      for (let i = 0; i < final.length; i++) for (let j = 0; j < i; j++) { const d = apart(final[i], final[j]); if (d < distance) { distance = d; pair = [j, i]; } }
+      let pair = null, distance = different ** 2;
+      for (let i = 0; i < final.length; i++) for (let j = 0; j < i; j++) {
+        if (into[i] !== i || into[j] !== j) continue;
+        const d = toHex(final[i]) === toHex(final[j]) ? 0 : apart(final[i], final[j]);
+        if (d < distance) { distance = d; pair = shares[i] > shares[j] ? [j, i] : [i, j]; }
+      }
       if (!pair) break;
-      final[pair[0]] = final[pair[0]].map((v, i) => (v + final[pair[1]][i]) / 2);
-      final.splice(pair[1], 1);
+      const [from, to] = pair;
+      into.forEach((c, i) => { if (c === from) into[i] = to; });
+      shares[to] += shares[from];
     }
-    const flat = new Int32Array(count), chosen = result.colours.map((c) => closest(c, final));
-    for (let i = 0; i < count; i++) flat[i] = chosen[result.areas[i]];
+    const flat = new Int32Array(count);
+    for (let i = 0; i < count; i++) flat[i] = into[chosen[result.areas[i]]];
     // Neighbours of the same colour are one area now.
     const { areas, count: total } = connected(flat, width, height);
     const used = [...new Set(flat)], sizes = final.map(() => 0);
     for (const c of flat) sizes[c]++;
     const order = sorted(used.map((c) => final[c])).map((i) => used[i]), number = new Map(order.map((c, i) => [c, i]));
     for (let i = 0; i < count; i++) flat[i] = number.get(flat[i]);
-    const shown = friendly(order.map((c) => final[c]), order.map((c) => sizes[c])).map(toHex);
+    const shown = order.map((c) => toHex(final[c]));
 
     const lines = outlines(areas, width, height, soft), around = rings(lines, total), labels = places(areas, total, width, height), colourOf = new Int32Array(total);
     for (let i = 0; i < count; i++) colourOf[areas[i]] = flat[i];
     let error = 0, border = 0;
-    for (let i = 0; i < count; i += 3) error += Math.sqrt(apart([this.lab[0][i], this.lab[1][i], this.lab[2][i]], final[order[flat[i]]]));
+    for (let i = 0; i < count; i += 3) error += Math.sqrt(apart([this.lab[0][i], this.lab[1][i], this.lab[2][i]], plain[order[flat[i]]]));
     for (let i = 0; i < count - width; i++) { if (areas[i] !== areas[i + width]) border++; if (areas[i] !== areas[i + 1]) border++; }
-    const mean = [0, 1, 2].map((j) => order.reduce((s, c) => s + final[c][j] * sizes[c], 0) / count);
+    const mean = [0, 1, 2].map((j) => order.reduce((s, c) => s + plain[c][j] * sizes[c], 0) / count);
     return {
       drawing: {
         format: 1, level, width: width * UNITS, height: height * UNITS, palette: shown,
@@ -446,7 +463,7 @@ export class Treatment {
       flat,
       facts: {
         areas: total, colours: order.length, error: error / (count / 3), pieces: raw.count, border: border / Math.sqrt(count) / Math.sqrt(total),
-        spread: Math.sqrt(order.reduce((s, c) => s + apart(final[c], mean) * sizes[c], 0) / count), light: mean[0],
+        spread: Math.sqrt(order.reduce((s, c) => s + apart(plain[c], mean) * sizes[c], 0) / count), light: mean[0],
       },
     };
   }

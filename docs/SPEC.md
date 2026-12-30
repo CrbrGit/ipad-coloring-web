@@ -10,20 +10,20 @@ Input: at most 1024 pixels on the longest side, sRGB. The same pixels always giv
 2. Even out texture but keep edges (edge-avoiding filter with steps 1, 2, 4, 8). Each easier level continues where the harder one stopped.
 3. Find the main colours (k-means from fixed random numbers; strong colours are picked more often) and give each pixel the nearest one.
 4. Join connected areas with their most similar neighbour: first all that are too small or too narrow, then the least important until few enough are left. Round the outlines, and join again what became too small.
-5. Choose the final palette, merge shades nobody can tell apart, stretch lightness a little and strengthen colours by 18 %. Sort so that similar colours are neighbours, from the lightest.
+5. Choose the final palette, stretch lightness a little, strengthen colours by 18 %, and merge shades nobody can tell apart. Sort so that similar colours are neighbours, from the lightest.
 6. Trace the outlines as lines shared by two areas, smooth them, and find the widest place of each area for its number. Large winding areas get up to four.
 
 | Level | Colours, at most | Areas, at most | Narrowest area, pixels | Typical areas |
 |---|---|---|---|---|
-| 1 Easy | 12 | 75 | 18 | 45 |
-| 2 Medium | 20 | 190 | 12 | 100 |
-| 3 Hard | 36 | 600 | 6 | 350 |
+| 1 Easy | 48 | 170 | 13 | 150 |
+| 2 Medium | 95 | 480 | 8 | 430 |
+| 3 Hard | 150 | 1100 | 5.6 | 950 |
 
-The server leaves out pictures that make a poor drawing, judged at level 2: too much fine detail, fewer than 30 areas, or almost one colour (`suits` in `library/prepare.py`). Own photos are never refused.
+The server leaves out pictures that make a poor drawing, judged by an extra drawing with only 20 colours (level 0, never published): too much fine detail, fewer than 30 areas, or almost one colour (`suits` in `library/prepare.py`). Own photos are never refused.
 
 ## Drawing file
 
-JSON, compressed with zlib (RFC 1950). One file per level, 3 to 40 KB.
+JSON, compressed with zlib (RFC 1950). One file per level, 10 to 70 KB.
 
     {"format": 1, "level": 2, "width": 4096, "height": 2732,
      "palette": ["#f9f9fa", …],
@@ -53,16 +53,16 @@ A game: `picture`, `mode`, `drawing`, `steps`, `hints`, `seconds`. One game per 
 - A tap fills the area hit if it has the chosen colour, otherwise the nearest one of that colour within 16 points. The colour spreads from the finger.
 - A tap on an area of another colour fills nothing; that colour's pot moves to point itself out.
 - Holding a finger on an area chooses its colour.
-- When a colour is done, its pot is ticked, a sound plays, and the next unfinished colour is chosen.
+- When a colour is done, its pot is ticked and leaves the row, a sound plays, and the next unfinished colour is chosen.
 - Hint: circles the smallest unfilled area of the chosen colour, moving and zooming only if needed. Counted.
 - Done when every area is filled.
 
 **Free** (`free`). `steps` are `[area, "#rrggbb" or null]`.
-- Any colour on any area: the drawing's own, 76 others, or any from the system's picker. Eraser, undo and redo without limit. A new step ends what could be redone.
+- Any colour on any area: 76 standard ones, the drawing's own, or any from the system's picker. Eraser, undo and redo without limit. A new step ends what could be redone.
 - Holding a finger on a coloured area picks up its colour.
 - Done when the player says so.
 
-**The page.** Starts as large as possible, with the buttons above or beside it, whichever leaves more room. One finger moves, two zoom, up to 14 times. It never leaves the screen: whole when small, otherwise always under the middle. Numbers under 7 points are not shown until zoomed.
+**The page.** Starts as large as possible, with the buttons above or beside it, whichever leaves more room. One finger moves, two zoom, up to 14 times. It never leaves the screen: whole when small, otherwise always under the middle. Numbers under 7 points high are not shown until zoomed.
 
 **The end.** The result is saved first. Buttons disappear; the drawing is coloured in once more in 4.5 seconds, in the player's order; outlines vanish. Then one of four shows (confetti, balloons, fireworks, stars), never the same twice in a row, for 3.5 seconds alone and then behind a message, with the whole picture visible above it. A tap after 0.8 seconds skips. With reduced motion there is neither replay nor show.
 

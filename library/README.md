@@ -48,7 +48,7 @@ With Apache nothing else is needed. If the result should lie elsewhere, use for 
 
 **Whoever can open the app's address can also see these pictures.**
 
-The three drawings and the small picture take about 0.1 MB together. The photo itself is not published. On a small ARM computer one picture may take 5 to 20 seconds; `WORKERS` in `compose.yaml` allows several at a time, each with a processor and about 200 MB.
+The three drawings and the small picture take about 0.15 MB together. The photo itself is not published. On a small ARM computer one picture may take 5 to 20 seconds; `WORKERS` in `compose.yaml` allows several at a time, each with a processor and about 200 MB.
 
 ## Rename, replace, remove
 

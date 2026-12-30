@@ -245,7 +245,7 @@ export class Sheet {
         const { colour, labels } = shapes.areas[i], text = String(colour + 1);
         ctx.fillStyle = colour === marked ? "#10131a" : "#565c68";
         for (let l = 0; l < labels.length; l += 3) {
-          const size = Math.min(24, labels[l + 2] * zoom * (text.length > 1 ? 1.15 : 1.4));
+          const size = Math.min(24, labels[l + 2] * zoom * [1.4, 1.15, 0.9][text.length - 1]);
           if (size < 7) continue;
           ctx.font = `${colour === marked ? 700 : 500} ${size}px system-ui, sans-serif`;
           ctx.fillText(text, labels[l] * zoom + x, labels[l + 1] * zoom + y);

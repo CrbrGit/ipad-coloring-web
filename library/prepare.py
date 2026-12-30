@@ -23,6 +23,8 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
+# Drawings made by another edition of treatment.js are made again.
+EDITION = int(re.search(r"EDITION = (\d+);", pathlib.Path(__file__).with_name("treatment.js").read_text())[1])
 # The size treatment.js works at.
 LARGEST = 1024
 LEVELS = (1, 2, 3)
@@ -76,7 +78,7 @@ def details(path):
 
 def suits(facts):
     """Why the drawing would be no pleasure, or nothing."""
-    middle = facts["2"]
+    middle = facts["judged"]
     # How far the colours are from the photo's, and how many crumbs had to be joined. Strong colours make up for some of it.
     mess = middle["error"] + 2.2 * math.log(middle["pieces"] / 300) - max(0, middle["spread"] - 25) * 0.08
     if mess > 15.5:
@@ -148,10 +150,10 @@ class Library:
             (target / name).mkdir(parents=True, exist_ok=True)
         try:
             self.state = json.loads(self.state_file.read_text())
-            if self.state.get("format") != 1:
+            if self.state.get("format") != 1 or self.state.get("edition") != EDITION:
                 raise ValueError
         except (OSError, ValueError, AttributeError):
-            self.state = {"format": 1, "files": {}, "pictures": {}, "unsuitable": {}}
+            self.state = {"format": 1, "edition": EDITION, "files": {}, "pictures": {}, "unsuitable": {}}
         self.seen = {}
 
     def write(self, path, data, mode=0o644):

@@ -18,7 +18,7 @@ With more than 150 pictures, all small versions are stored on the iPad, and the 
 
 ## Change
 
-After any change in `site/`, run `scripts/stamp.py`: devices fetch the new version in the background and use it at the next launch. When `site/js/treatment.js` changes, the pictures that are part of the app have to be made again: `scripts/test.sh prepare`, then `scripts/starter.py ../jigsaw-web/site`.
+After any change in `site/`, run `scripts/stamp.py`: devices fetch the new version in the background and use it at the next launch. When `site/js/treatment.js` changes, raise its `EDITION`; the container then makes its drawings again, and the pictures that are part of the app have to be made again: `scripts/test.sh prepare`, then `scripts/starter.py ../jigsaw-web/site`.
 
 | Part | Where |
 |---|---|

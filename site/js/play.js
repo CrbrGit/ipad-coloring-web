@@ -57,7 +57,7 @@ function dress() {
 
 function page(game, shapes, small, resolve) {
   const abort = new AbortController(), on = (target, type, handler) => target.addEventListener(type, handler, { signal: abort.signal });
-  let sheet, result, show = null, menu = null, reference = null, number = game.free ? null : game.nextColour(), colour = game.free ? game.drawing.palette.find((c) => !isLight(c)) ?? game.drawing.palette[0] : null, over = false;
+  let sheet, result, show = null, menu = null, reference = null, number = game.free ? null : game.nextColour(), colour = game.free ? COLOURS[9] : null, over = false;
   const time = el("span", { class: "time", id: "time", hidden: !settings.showTimer, "aria-label": t("Time spent") }, clock(game.seconds));
   const closeMenu = () => { menu?.remove(); menu = null; };
   // Saving again before the last one ended would only write the same twice.
@@ -126,8 +126,8 @@ function page(game, shapes, small, resolve) {
     } });
     const mixed = el("label", { class: "pot mix", role: "radio" }, icon("wheel"), wheel);
     mixed.style.setProperty("--colour", "#ff6a3d");
-    palette.append(mixed, ...own.map((c) => pot(c, c, { onclick: () => pick(c), "aria-label": c, "data-colour": c })), el("i", { class: "gap" }),
-      ...COLOURS.filter((c) => !own.includes(c)).map((c) => pot(c, c, { onclick: () => pick(c), "aria-label": c, "data-colour": c })));
+    const row = (colours) => colours.map((c) => pot(c, c, { onclick: () => pick(c), "aria-label": c, "data-colour": c }));
+    palette.append(mixed, ...row(COLOURS), el("i", { class: "gap" }), ...row(own.filter((c) => !COLOURS.includes(c))));
   } else palette.append(...game.drawing.palette.map((c, n) => pot(n, c, { onclick: () => pick(n), "data-number": String(n) }, el("span", {}, String(n + 1)))));
 
   // The buttons above

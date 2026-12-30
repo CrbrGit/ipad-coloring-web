@@ -66,8 +66,9 @@ test("by numbers: fill, refuse, change colour, save and continue", async (t) => 
 test("a hint shows the smallest area left, in the middle and large enough", async (t) => {
   const { page, problems, shot } = await visit(t);
   await start(page, PICTURE, 3);
-  const all = await places(page), number = await chosen(page), smallest = all.filter((p) => p.colour === number).reduce((a, b) => (b.room < a.room ? b : a));
+  const all = await places(page), smallest = all.reduce((a, b) => (b.room < a.room ? b : a)), number = smallest.colour;
   assert.ok(smallest.room < 20);
+  await page.click(`[data-number="${number}"]`);
   await page.click("#hint");
   await page.waitForTimeout(1300);
   await shot("hint");

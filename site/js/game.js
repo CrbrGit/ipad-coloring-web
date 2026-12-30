@@ -7,7 +7,7 @@ const isColour = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/.test(c);
 /** Checks a drawing from a file, which may be damaged or from anywhere. Returns it, or throws. */
 export function checkedDrawing(d) {
   need(d?.format === 1 && integer(d.level, 1, 3) && integer(d.width, 100, 8192) && integer(d.height, 100, 8192), "head");
-  need(Array.isArray(d.palette) && integer(d.palette.length, 1, 99) && d.palette.every(isColour), "palette");
+  need(Array.isArray(d.palette) && integer(d.palette.length, 1, 255) && d.palette.every(isColour), "palette");
   need(Array.isArray(d.lines) && d.lines.length < 20_000 && d.lines.every((l) => Array.isArray(l) && l.length >= 4 && l.length % 2 === 0 && l.length < 100_000 && l.every((n) => integer(n, -8192, 8192))), "lines");
   need(Array.isArray(d.areas) && integer(d.areas.length, 1, 5000), "areas");
   for (const area of d.areas) {

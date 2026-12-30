@@ -8,7 +8,7 @@ const [width, height] = process.argv.slice(2, 4).map(Number), folder = process.a
 if (rgb.length !== width * height * 3) throw new Error("Unexpected amount of pixels");
 const data = new Uint8Array(width * height * 4);
 for (let i = 0, p = 0; p < rgb.length; i += 4) { data[i] = rgb[p++]; data[i + 1] = rgb[p++]; data[i + 2] = rgb[p++]; }
-const treatment = new Treatment({ data, width, height }), facts = {};
+const treatment = new Treatment({ data, width, height }), facts = { judged: treatment.draw(0).facts };
 let small;
 for (const level of [3, 2, 1]) {
   const result = treatment.draw(level);

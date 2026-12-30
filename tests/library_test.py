@@ -144,6 +144,18 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(titles(4000), ["X", "A", "Y", "C", "B"])
         self.assertNotIn("added", (self.output / "catalog.json").read_text())
 
+    def test_a_new_edition_makes_everything_again(self):
+        self.picture("Nature/One.jpg")
+        [entry] = self.run_once()[1]
+        path = self.output / "drawings" / f"{entry['id']}-1.bin"
+        drawing = path.read_bytes()
+        path.write_bytes(b"old")
+        self.run_once()
+        self.assertEqual(path.read_bytes(), b"old")
+        with unittest.mock.patch.object(prepare, "EDITION", prepare.EDITION + 1):
+            self.assertEqual(len(self.run_once()[1]), 1)
+        self.assertEqual(path.read_bytes(), drawing)
+
     def test_an_empty_folder_removes_nothing(self):
         path = self.picture("One.jpg")
         self.run_once()
