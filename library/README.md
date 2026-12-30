@@ -45,7 +45,7 @@ With Apache nothing else is needed. If the result should lie elsewhere, use for 
       {"title": {"en": "Red fox", "fr": "Renard roux"}, "author": "Name", "source": "https://…", "license": "CC0"}
 
 - Pages of colouring books, black lines on white, are recognised. They keep their lines, are for free colouring, and also appear under "Line Drawings".
-- Pictures in whose drawing things are hard to recognise are left out, often more than half: foliage, moss, crowds, fog, glass, dark paintings. `docker compose logs` says why. To have one anyway, add `"coloring": true` to its `.json` file, or `"coloring": false` to leave one out.
+- Pictures in whose drawing things are hard to recognise are left out, often more than half: foliage, moss, crowds, fog, glass, dark paintings. `docker compose logs` says why. To have one anyway, add `"coloring": true` to its `.json` file, or `"coloring": false` to leave one out. Pictures of either folder can also be left out by their ids from `catalog.json`, one at the start of each line of `left-out.txt` in the second folder.
 
 **Whoever can open the app's address can also see these pictures.**
 

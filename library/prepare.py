@@ -9,6 +9,7 @@ add a title per language, author, source and licence. INPUT is only read. OUTPUT
 Line drawings, such as pages of a colouring book, are recognised and keep their lines; they are for free colouring only.
 COLORING_ONLY may name a second input folder, for pictures that the jigsaw, which reads INPUT too, should not show.
 Pictures that make a confusing drawing are left out; "coloring": true in the .json file brings one in anyway, false leaves one out.
+left-out.txt in the second folder lists more to leave out, an id (as in catalog.json) at the start of each line.
 """
 import hashlib
 import io
@@ -41,6 +42,8 @@ CATEGORIES = {
 }
 # Marks the files of the second folder; no path below a folder starts like this.
 SECOND = "//"
+# In the second folder: pictures left out after a look at their drawings, an id at the start of each line.
+LEFT_OUT = "left-out.txt"
 log = logging.getLogger("library")
 
 
@@ -178,7 +181,7 @@ class Library:
                 raise ValueError
         except (OSError, ValueError, AttributeError):
             self.state = {"format": 1, "edition": EDITION, "files": {}, "pictures": {}, "unsuitable": {}}
-        self.seen = {}
+        self.seen, self.left_out = {}, set()
 
     def write(self, path, data, mode=0o644):
         """Replaces a file in one step, so that nobody ever reads half of one."""
@@ -196,8 +199,14 @@ class Library:
         return self.sources[SECOND] / name[len(SECOND):] if name.startswith(SECOND) else self.sources[""] / name
 
     def scan(self):
-        """All pictures in the input folders, as path: [size, time]."""
-        return {prefix + name: mark for prefix, source in self.sources.items() for name, mark in self.scan_one(source).items()}
+        """All pictures in the input folders, as path: [size, time, wanted], and the list of those left out, so that a change of it counts for all."""
+        try:
+            content = (self.sources[SECOND] / LEFT_OUT).read_text("utf-8") if SECOND in self.sources else ""
+        except FileNotFoundError:
+            content = ""
+        self.left_out = {line.split()[0] for line in content.splitlines() if line.strip()}
+        version = [hashlib.sha256(content.encode()).hexdigest()[:10]] if self.left_out else []
+        return {prefix + name: mark + version for prefix, source in self.sources.items() for name, mark in self.scan_one(source).items()}
 
     def scan_one(self, source):
         def failed(error):
@@ -271,6 +280,8 @@ class Library:
             digest = hashlib.file_digest(file, "sha256").hexdigest()
         # Named after its content: moving or renaming a picture does not disturb a drawing in progress.
         key = f"p-{digest[:16]}"
+        if key in self.left_out:
+            raise ValueError(f"listed in {LEFT_OUT}")
         if key in self.state["pictures"] and all(part.exists() for part in self.parts(key, self.state["pictures"][key]["level"])):
             return key
         if not wanted and key in self.state["unsuitable"]:

@@ -200,6 +200,25 @@ class LibraryTest(unittest.TestCase):
         path.unlink()
         self.assertEqual(len(self.run_once()[1]), 1)
 
+    def test_list_of_pictures_left_out(self):
+        second = self.input.with_name("second")
+        second.mkdir()
+        self.picture("Nature/One.jpg")
+        self.picture("../second/Nature/Two.jpg", "blue")
+        self.picture("../second/Nature/Three.jpg", "green")
+
+        def run():
+            prepare.Library(self.input, self.output, second).update(False)
+            return {e["title"]["en"]: e["id"] for e in json.loads((self.output / "catalog.json").read_text())["pictures"]}
+        first = run()
+        self.assertEqual(set(first), {"One", "Two", "Three"})
+        (second / "left-out.txt").write_text(f"{first['One']}  Nature/One\n\n{first['Two']}\n")
+        self.assertEqual(run(), {"Three": first["Three"]})
+        self.assertEqual(self.outputs(), ([first["Three"]], [first["Three"]]))
+        # Taken off the list again.
+        (second / "left-out.txt").write_text(f"{first['Two']}\n")
+        self.assertEqual(run(), {"One": first["One"], "Three": first["Three"]})
+
     def test_second_folder(self):
         second = self.input.with_name("second")
         second.mkdir()
