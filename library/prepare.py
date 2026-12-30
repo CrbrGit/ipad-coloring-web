@@ -7,6 +7,7 @@
 INPUT/Animals/Red fox.jpg becomes a drawing titled "Red fox" in the category Animals. A file "Red fox.json" next to it may
 add a title per language, author, source and licence. INPUT is only read. OUTPUT is written completely by this program.
 Line drawings, such as pages of a colouring book, are recognised and keep their lines; they are for free colouring only.
+COLORING_ONLY may name a second input folder, for pictures that the jigsaw, which reads INPUT too, should not show.
 Pictures that make a confusing drawing are left out; "coloring": true in the .json file brings one in anyway.
 """
 import hashlib
@@ -39,7 +40,10 @@ TYPES = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"} | HEIF
 CATEGORIES = {
     "nature": "nature", "animals": "animals", "animaux": "animals", "cities": "cities", "villes": "cities", "art": "art",
     "space": "space", "espace": "space", "food": "food", "cuisine": "food", "nourriture": "food",
+    "patterns": "patterns", "motifs": "patterns",
 }
+# Marks the files of the second folder; no path below a folder starts like this.
+SECOND = "//"
 log = logging.getLogger("library")
 
 
@@ -170,8 +174,8 @@ def converted(source, folder):
 
 
 class Library:
-    def __init__(self, source, target):
-        self.source, self.target = source, target
+    def __init__(self, source, target, second=None):
+        self.sources, self.target = {"": source} | ({SECOND: second} if second else {}), target
         self.state_file = target / ".state.json"
         for name in ("drawings", "thumbs"):
             (target / name).mkdir(parents=True, exist_ok=True)
@@ -195,12 +199,18 @@ class Library:
             pathlib.Path(temporary).unlink(missing_ok=True)
             raise
 
+    def path(self, name):
+        return self.sources[SECOND] / name[len(SECOND):] if name.startswith(SECOND) else self.sources[""] / name
+
     def scan(self):
-        """All pictures in the input folder, as path: [size, time]."""
+        """All pictures in the input folders, as path: [size, time]."""
+        return {prefix + name: mark for prefix, source in self.sources.items() for name, mark in self.scan_one(source).items()}
+
+    def scan_one(self, source):
         def failed(error):
             raise error
         found = {}
-        for folder, folders, files in os.walk(self.source, onerror=failed):
+        for folder, folders, files in os.walk(source, onerror=failed):
             folders[:] = sorted(f for f in folders if not f.startswith((".", "@", "#")))
             for name in sorted(files):
                 path = pathlib.Path(folder, name)
@@ -210,16 +220,17 @@ class Library:
                     info = path.stat()
                 except FileNotFoundError:
                     continue
-                found[path.relative_to(self.source).as_posix()] = [info.st_size, info.st_mtime_ns, bool(details(path).get("wanted"))]
+                found[path.relative_to(source).as_posix()] = [info.st_size, info.st_mtime_ns, bool(details(path).get("wanted"))]
         return found
 
     def update(self, settle=True):
         """Looks once. Gives the number of pictures still being copied."""
         found = self.scan()
         files, pictures = self.state["files"], self.state["pictures"]
-        if not found and files:
-            log.warning("the input folder is empty; nothing is removed, in case it is not mounted")
-            return 0
+        for second in (False, True):
+            if any(name.startswith(SECOND) == second for name in files) and not any(name.startswith(SECOND) == second for name in found):
+                log.warning("the %s folder is empty; nothing is removed, in case it is not mounted", "second input" if second else "input")
+                return 0
         waiting = [name for name, mark in found.items() if settle and files.get(name, {}).get("mark") != mark and self.seen.get(name) != mark]
         self.seen = found
         # The same for all pictures found together, so that those stay sorted by title.
@@ -249,7 +260,7 @@ class Library:
 
     def attempt(self, name, mark):
         try:
-            return self.add(self.source / name, mark[0], mark[2]), None
+            return self.add(self.path(name), mark[0], mark[2]), None
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             return None, str(error)
 
@@ -290,12 +301,12 @@ class Library:
             key = file.get("id")
             if name not in found or not key or key in entries:
                 continue
-            path = pathlib.PurePosixPath(name)
+            path = pathlib.PurePosixPath(name.removeprefix(SECOND))
             facts = dict(self.state["pictures"][key])
             # Pictures from before this was recorded count as the oldest.
             added[key] = facts.pop("added", 0)
             folder = path.parts[0] if len(path.parts) > 1 else ""
-            more = details(self.source / name)
+            more = details(self.path(name))
             more.pop("wanted", None)
             title = {"en": title_of(path.stem)} if title_of(path.stem) else {}
             entries[key] = {"id": key, "category": CATEGORIES.get(plain(folder), text(folder.replace("_", " "), 40)),
@@ -324,7 +335,8 @@ def main():
         sys.exit(__doc__)
     logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     try:
-        library = Library(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]))
+        second = os.environ.get("COLORING_ONLY")
+        library = Library(pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(second) if second else None)
     except PermissionError:
         sys.exit(f"User {os.getuid()} may not write to {sys.argv[2]}: change the owner of that folder, or `user` in compose.yaml")
     if sys.argv[3:]:

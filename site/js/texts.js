@@ -25,6 +25,7 @@ const fr = {
   "Areas": "Zones",
   "Areas coloured": "Zones coloriées",
   "Art": "Art",
+  "Patterns": "Motifs",
   "Author, source and licence of a picture are shown before you start colouring it, under “About this picture”.": "L'auteur, la source et la licence d'une image sont indiqués avant de commencer à la colorier, sous « À propos de cette image ».",
   "Back to Drawings": "Retour aux dessins",
   "Background": "Fond",

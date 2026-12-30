@@ -192,6 +192,25 @@ class LibraryTest(unittest.TestCase):
         path.unlink()
         self.assertEqual(len(self.run_once()[1]), 1)
 
+    def test_second_folder(self):
+        second = self.input.with_name("second")
+        second.mkdir()
+        def run():
+            prepare.Library(self.input, self.output, second).update(False)
+            return {(e["category"], e["title"]["en"], e["title"].get("fr")) for e in json.loads((self.output / "catalog.json").read_text())["pictures"]}
+        self.picture("Animals/Fox.jpg")
+        self.assertEqual(run(), {("animals", "Fox", None)}, "an empty second folder disturbs nothing")
+        # The same path in both folders: two pictures.
+        self.picture("../second/Animals/Fox.jpg", "blue").with_suffix(".json").write_text('{"title": {"fr": "Renard"}}')
+        self.picture("../second/Animals/Owl.jpg", "green")
+        both = {("animals", "Fox", None), ("animals", "Fox", "Renard"), ("animals", "Owl", None)}
+        self.assertEqual(run(), both)
+        (second / "Animals/Owl.jpg").unlink()
+        self.assertEqual(run(), both - {("animals", "Owl", None)})
+        second.rename(second.with_name("away"))
+        second.mkdir()
+        self.assertEqual(run(), both - {("animals", "Owl", None)}, "not mounted: nothing is removed")
+
     def test_waits_while_a_file_is_copied(self):
         library = prepare.Library(self.input, self.output)
         path = self.picture("One.jpg")
