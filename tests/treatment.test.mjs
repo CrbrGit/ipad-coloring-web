@@ -3,52 +3,76 @@ import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { inflateSync } from "node:zlib";
 import { checkedDrawing, Game } from "../site/js/game.js";
-import { isLineDrawing, lineDrawing, miniature, Treatment, UNITS } from "../site/js/treatment.js";
+import { isLineDrawing, levelOf, lineDrawing, miniature, Treatment, UNITS } from "../site/js/treatment.js";
 import { check, page, photo } from "./drawings.mjs";
 
 for (const [name, picture] of [["landscape", photo()], ["upright", photo(480, 1024)], ["odd size", photo(333, 251)], ["very noisy", photo(640, 480, 120)]]) {
-  test(`${name}: complete at every level, and more to do at higher ones`, () => {
-    const treatment = new Treatment(picture), counts = [];
-    for (const level of [1, 2, 3]) {
-      const { drawing } = treatment.draw(level);
-      check(drawing);
-      assert.deepEqual([drawing.format, drawing.level, drawing.width, drawing.height], [1, level, picture.width * UNITS, picture.height * UNITS]);
-      counts.push(drawing.areas.length);
-    }
-    assert.ok(counts[0] <= counts[1] && counts[1] <= counts[2] && counts[2] >= 5, counts.join());
+  test(`${name}: complete, and the same each time`, () => {
+    const { drawing, facts } = new Treatment(picture).draw();
+    check(drawing);
+    assert.deepEqual([drawing.format, drawing.level, drawing.width, drawing.height], [1, levelOf(drawing.palette.length), picture.width * UNITS, picture.height * UNITS]);
+    assert.ok(drawing.areas.length >= 5 && facts.like > 0 && facts.like <= 1 && facts.shapes <= 1);
+    assert.deepEqual(new Treatment(picture).draw().drawing, drawing);
   });
 }
 
+test("the difficulty follows from the colours", () => assert.deepEqual([1, 24, 25, 45, 46, 60].map(levelOf), [1, 1, 2, 2, 3, 3]));
+
 test("one colour only is one area", () => {
-  const data = new Uint8Array(200 * 200 * 4).fill(90), { drawing } = new Treatment({ data, width: 200, height: 200 }).draw(2);
+  const data = new Uint8Array(200 * 200 * 4).fill(90), { drawing } = new Treatment({ data, width: 200, height: 200 }).draw();
   check(drawing);
   assert.equal(drawing.areas.length, 1);
 });
 
-test("the order in which the levels are drawn does not matter", () => {
-  const picture = photo(), a = new Treatment(picture), b = new Treatment(picture), up = [1, 2, 3].map((l) => a.draw(l)), down = [3, 2, 1].map((l) => b.draw(l)).reverse();
-  assert.deepEqual(up.map((r) => r.drawing), down.map((r) => r.drawing));
+/** Boxes of these colours on a wall that slowly gets darker. */
+function boxes(colours, size = 60) {
+  const width = 640, height = 480, data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const column = Math.floor(x / 80), row = Math.floor(y / 80), inside = x % 80 < size && y % 80 < size, box = row * 8 + column;
+    data.set(inside && colours[box] ? colours[box] : [200 - x / 16, 200 - x / 16, 205 - x / 16], (y * width + x) * 4);
+  }
+  return { data, width, height };
+}
+test("nearly equal colours become one, a single different one stays", () => {
+  // 40 greens that hardly differ, and one red.
+  const colours = Array.from({ length: 40 }, (_, i) => [40 + i % 5 * 2, 130 + i % 7 * 2, 60 + i % 3 * 3]);
+  colours[17] = [210, 30, 30];
+  const { drawing } = new Treatment(boxes(colours)).draw(), at = drawing.palette.map((c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)));
+  assert.equal(at.filter(([r, g, b]) => g > r + 30 && g > b + 30).length, 1, drawing.palette.join());
+  assert.equal(at.filter(([r, g]) => r > g + 80).length, 1, drawing.palette.join());
+  assert.ok(drawing.palette.length <= 5, drawing.palette.join());
+});
+test("small things that stand out are kept, a faint shade is not", () => {
+  const strong = new Treatment(boxes(Array(40).fill([20, 30, 90]), 9)).draw(), faint = new Treatment(boxes(Array(40).fill([188, 188, 192]), 9)).draw();
+  assert.ok(strong.drawing.areas.length > 40, `${strong.drawing.areas.length}`);
+  assert.ok(faint.drawing.areas.length < 10, `${faint.drawing.areas.length}`);
+});
+test("the likeness is high for clear shapes and low where they get lost", () => {
+  const clear = new Treatment(boxes(Array.from({ length: 48 }, (_, i) => [i % 2 * 200 + 20, 90, i % 3 * 100]))).draw().facts, data = new Uint8Array(640 * 480 * 4);
+  // Lines too fine to colour in.
+  for (let i = 0; i < 640 * 480; i++) data.fill((i % 640) % 6 < 3 ? 40 : 210, i * 4, i * 4 + 3);
+  const lost = new Treatment({ data, width: 640, height: 480 }).draw().facts;
+  assert.ok(clear.like > 0.85 && clear.shapes > 0.85, JSON.stringify(clear));
+  assert.ok(lost.like < 0.7, JSON.stringify(lost));
 });
 
 test("the small picture has the drawing's colours", () => {
-  const picture = photo(), small = miniature(new Treatment(picture).draw(2), picture.width, picture.height);
+  const picture = photo(), small = miniature(new Treatment(picture).draw(), picture.width, picture.height);
   assert.deepEqual([small.width, small.height, small.data.length], [320, 240, 320 * 240 * 4]);
   const at = (x, y) => [...small.data.slice((y * 320 + x) * 4, (y * 320 + x) * 4 + 3)];
   const [sunR, , sunB] = at(64, 48), [skyR, , skyB] = at(200, 20);
   assert.ok(sunR > sunB + 100 && skyB > skyR + 40);
 });
 
-test("the drawings that are part of the app are complete", () => {
-  const folder = new URL("../site/drawings/", import.meta.url), files = readdirSync(folder);
-  const catalog = JSON.parse(readFileSync(new URL("../site/data/catalog.json", import.meta.url)));
-  assert.equal(files.length, catalog.length * 3);
-  for (const { id, areas, title, author, license, source } of catalog) {
+test("the sample drawings are complete", () => {
+  const folder = new URL("library/drawings/", import.meta.url), files = readdirSync(folder);
+  const catalog = JSON.parse(readFileSync(new URL("library/catalog.json", import.meta.url))).pictures;
+  assert.equal(files.length, catalog.length);
+  for (const { id, level, areas, title, author, license, source } of catalog) {
     assert.ok(title.en && title.fr && author && license && source, id);
-    for (const level of [1, 2, 3]) {
-      const drawing = JSON.parse(inflateSync(readFileSync(new URL(`${id}-${level}.bin`, folder))));
-      check(drawing);
-      assert.equal(drawing.areas.length, areas[level - 1]);
-    }
+    const drawing = JSON.parse(inflateSync(readFileSync(new URL(`${id}-${level}.bin`, folder))));
+    check(drawing);
+    assert.deepEqual([drawing.level, drawing.areas.length], [level, areas]);
   }
 });
 

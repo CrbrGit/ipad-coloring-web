@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { onPage, picturesShown, places, saved, site, start, version, visit } from "./browser.mjs";
+import { catalog, onPage, picturesShown, places, saved, site, start, version, visit } from "./browser.mjs";
 
-const catalog = JSON.parse(readFileSync(`${site}data/catalog.json`)), [first, other] = catalog.map((p) => p.id);
+const [first, other] = catalog.map((p) => p.id);
 const ready = async (page) => { await page.click("#tab-settings"); await page.waitForSelector('#offline-status[data-ready="true"]', { timeout: 60_000 }); };
 
 test("everything works with the server switched off, in French", async (t) => {
@@ -12,7 +12,7 @@ test("everything works with the server switched off, in French", async (t) => {
   await ready(page);
   await shot("settings-fr");
   await page.click("#tab-drawings");
-  await start(page, first, 1);
+  await start(page, first);
   const { x, y } = (await places(page)).find((p) => p.colour === 0);
   await page.mouse.click(x, y);
   await page.waitForTimeout(400);
@@ -28,7 +28,7 @@ test("everything works with the server switched off, in French", async (t) => {
   assert.deepEqual((await saved(page)).steps, before.steps);
   await page.click("#back");
   // One that was never opened while online.
-  await start(page, other, 3, "free");
+  await start(page, other, "free");
   await page.click("#back");
   await page.waitForSelector(`[data-continue="${other}"]`);
 });
@@ -48,7 +48,7 @@ test("a new version waits, then replaces the old one, keeps the drawings and lea
   assert.ok((await page.textContent("main")).includes(next));
   const { names, drawings } = await page.evaluate(async () => { const all = await caches.keys(); return { names: all.map((n) => n.split(" ")[0]).sort(), drawings: (await (await caches.open(all.find((k) => k.startsWith("coloring-pictures")))).keys()).length }; });
   assert.deepEqual(names, ["coloring-library", "coloring-pictures", "coloring-web", "jigsaw-web"]);
-  assert.equal(drawings, catalog.length * 3);
+  assert.equal(drawings, catalog.length);
   assert.deepEqual(problems, []);
 });
 

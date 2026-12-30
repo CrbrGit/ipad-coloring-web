@@ -1,6 +1,6 @@
 // Keeps the app and the drawings on the device. sw.js stores the app itself; the drawings follow one by one.
 import { upcoming } from "./daily.js";
-import { catalog, known, libraryStore, pictureStore, drawingUrls, recent, refreshLibrary, thumbUrl } from "./pictures.js";
+import { catalog, known, libraryStore, pictureStore, drawingUrl, recent, refreshLibrary, thumbUrl } from "./pictures.js";
 import { store } from "./store.js";
 import { percent, t } from "./texts.js";
 
@@ -75,13 +75,13 @@ export async function savePictures() {
   if (saving) { again = true; return; }
   saving = true;
   try {
-    const wanted = await wantedPictures(), all = [...known.values()], library = all.filter((p) => p.library);
-    // Counted in files: three drawings and, from the library, a small picture each.
-    const total = 3 * wanted.length + library.filter((p) => !p.gone).length;
+    const wanted = await wantedPictures(), all = [...known.values()];
+    // Counted in files: the drawings and all small pictures.
+    const total = wanted.length + all.filter((p) => !p.gone).length;
     let left = 0;
     const progress = (change) => { left += change; if (left > 0) say(t("Saving drawings for offline use: %@", percent(Math.max(0, total - left) / total))); };
-    let failed = await sync(await pictureStore(), wanted.flatMap(drawingUrls), all.filter((p) => p.gone).flatMap(drawingUrls), progress);
-    failed += await sync(await libraryStore(), library.filter((p) => !p.gone).map(thumbUrl), ["library/catalog.json", ...library.filter((p) => p.gone).map(thumbUrl)], progress);
+    let failed = await sync(await pictureStore(), wanted.map(drawingUrl), all.filter((p) => p.gone).map(drawingUrl), progress);
+    failed += await sync(await libraryStore(), all.filter((p) => !p.gone).map(thumbUrl), ["library/catalog.json", ...all.filter((p) => p.gone).map(thumbUrl)], progress);
     if (failed) say(t("Not all drawings are saved yet. Open the app again when online."));
     else if (wanted.length === catalog.length) say(t("Ready to play without internet"), true);
     else say(`${t("Ready to play without internet")}. ${t("%lld of %lld drawings are on this device, the others load when you open them.", wanted.length, catalog.length)}`, true);
@@ -96,7 +96,11 @@ let looked = 0;
 async function lookForPictures() {
   if (Date.now() - looked < 3_600_000) return;
   looked = Date.now();
-  if (await refreshLibrary()) dispatchEvent(new Event("library-changed"));
+  const changed = await refreshLibrary();
+  // Without any picture yet, the page says that this failed, and the next occasion counts.
+  offline.missing = !catalog.length;
+  if (offline.missing) looked = 0;
+  if (changed || offline.missing) dispatchEvent(new Event("library-changed"));
 }
 
 /** The version in use. One that waits for the next launch has a newer cache, which comes later in the list. */

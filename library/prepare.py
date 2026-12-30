@@ -8,13 +8,12 @@ INPUT/Animals/Red fox.jpg becomes a drawing titled "Red fox" in the category Ani
 add a title per language, author, source and licence. INPUT is only read. OUTPUT is written completely by this program.
 Line drawings, such as pages of a colouring book, are recognised and keep their lines; they are for free colouring only.
 COLORING_ONLY may name a second input folder, for pictures that the jigsaw, which reads INPUT too, should not show.
-Pictures that make a confusing drawing are left out; "coloring": true in the .json file brings one in anyway.
+Pictures that make a confusing drawing are left out; "coloring": true in the .json file brings one in anyway, false leaves one out.
 """
 import hashlib
 import io
 import json
 import logging
-import math
 import os
 import pathlib
 import re
@@ -30,7 +29,6 @@ EDITION = int(re.search(r"EDITION = (\d+);", pathlib.Path(__file__).with_name("t
 # The size treatment.js works at.
 LARGEST = 1024
 LARGEST_LINES = 2048
-LEVELS = (1, 2, 3)
 SMALLEST = 800
 MOST_PIXELS = 150_000_000
 MOST_BYTES = 200_000_000
@@ -71,8 +69,8 @@ def details(path):
         titles = titles if isinstance(titles, dict) else {"en": titles}
         found = {"title": {key: text(titles.get(key), 120) for key in ("en", "fr") if text(titles.get(key), 120)}}
         found |= {key: text(content.get(key), 300) for key in ("author", "source", "license") if text(content.get(key), 300)}
-        if content.get("coloring") is True:
-            found["wanted"] = True
+        if isinstance(content.get("coloring"), bool):
+            found["wanted"] = content["coloring"]
         return found
     except FileNotFoundError:
         return {}
@@ -81,35 +79,31 @@ def details(path):
         return {}
 
 
-def suits(facts):
+def suits(level, facts):
     """Why the drawing would be no pleasure, or nothing."""
-    if "0" in facts:
+    if level == 0:
         # Lines so open that nearly everything is one area, or hardly any area a finger can hit.
-        lines = facts["0"]
-        if lines["areas"] < 12 or lines["largest"] > 0.93:
-            return f"hardly anything to colour in ({lines['areas']} areas)"
-        if lines["tiny"] > 0.65:
-            return f"too many tiny areas ({lines['tiny']:.0%}, at most 65%)"
+        if facts["areas"] < 12 or facts["largest"] > 0.93:
+            return f"hardly anything to colour in ({facts['areas']} areas)"
+        if facts["tiny"] > 0.65:
+            return f"too many tiny areas ({facts['tiny']:.0%}, at most 65%)"
         return ""
-    middle = facts["judged"]
-    # How far the colours are from the photo's, and how many crumbs had to be joined. Strong colours make up for some of it.
-    mess = middle["error"] + 2.2 * math.log(middle["pieces"] / 300) - max(0, middle["spread"] - 25) * 0.08
-    if mess > 15.5:
-        return f"too much fine detail for a clear drawing ({mess:.0f}, at most 15.5)"
-    if middle["areas"] < 30:
-        return f"hardly anything to colour in ({middle['areas']} areas)"
-    if middle["spread"] < 10:
-        return f"almost the same colour everywhere ({middle['spread']:.0f}, at least 10)"
-    # Areas too narrow for a finger when the whole page is shown.
-    if facts["3"]["tiny"] > 0.25:
-        return f"too many tiny areas ({facts['3']['tiny']:.0%}, at most 25%)"
+    # Better fewer pictures than some in which nobody knows what they show.
+    if facts["like"] < 0.72 or facts["shapes"] < 0.85:
+        return f"things in it are hard to recognise ({facts['like']:.2f}, at least 0.72; shapes {facts['shapes']:.2f}, at least 0.85)"
+    if facts["areas"] < 60 or facts["colours"] < 8:
+        return f"hardly anything to colour in ({facts['areas']} areas, {facts['colours']} colours)"
+    if facts["spread"] < 10:
+        return f"almost the same colour everywhere ({facts['spread']:.0f}, at least 10)"
+    if facts["tiny"] > 0.6:
+        return f"too many tiny areas ({facts['tiny']:.0%}, at most 60%)"
     return ""
 
 
 # Converting, in a process of its own: a broken or huge picture can then never stop the watching.
 
 def convert(source, folder):
-    """Writes the drawings 1.bin, 2.bin, 3.bin, or 0.bin for a line drawing, and thumb.jpg into `folder` and prints what treat.mjs found."""
+    """Writes drawing.bin and thumb.jpg into `folder` and prints what treat.mjs found."""
     from PIL import Image
 
     Image.MAX_IMAGE_PIXELS = MOST_PIXELS
@@ -126,7 +120,7 @@ def convert(source, folder):
         image, found = treated(Image.open(io.BytesIO(source_bytes)), folder, LARGEST_LINES)
     small = Image.frombytes("RGB", tuple(found["small"]), (folder / "small.rgb").read_bytes())
     small.save(folder / "thumb.jpg", "JPEG", quality=72, optimize=True, progressive=True)
-    print(json.dumps({"width": image.width, "height": image.height, "facts": found["facts"]}))
+    print(json.dumps({"width": image.width, "height": image.height, "level": found["level"], "facts": found["facts"]}))
 
 
 def treated(image, folder, largest):
@@ -219,7 +213,7 @@ class Library:
                     info = path.stat()
                 except FileNotFoundError:
                     continue
-                found[path.relative_to(source).as_posix()] = [info.st_size, info.st_mtime_ns, bool(details(path).get("wanted"))]
+                found[path.relative_to(source).as_posix()] = [info.st_size, info.st_mtime_ns, details(path).get("wanted")]
         return found
 
     def update(self, settle=True):
@@ -250,9 +244,11 @@ class Library:
         used = {file.get("id") for file in files.values()}
         for key in [key for key in pictures if key not in used]:
             del pictures[key]
+        # Also what an earlier edition left behind.
+        needed = {part for key, picture in pictures.items() for part in self.parts(key, picture["level"])}
         for folder in ("drawings", "thumbs"):
             for path in (self.target / folder).iterdir():
-                if path.name[:18] not in pictures:
+                if path not in needed:
                     path.unlink()
         self.save()
         return len(waiting)
@@ -263,34 +259,34 @@ class Library:
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             return None, str(error)
 
-    def parts(self, key, lines):
-        return [self.target / "drawings" / f"{key}-{level}.bin" for level in ((0,) if lines else LEVELS)] + [self.target / "thumbs" / f"{key}.jpg"]
+    def parts(self, key, level):
+        return [self.target / "drawings" / f"{key}-{level}.bin", self.target / "thumbs" / f"{key}.jpg"]
 
     def add(self, path, size, wanted):
+        if wanted is False:
+            raise ValueError("not wanted, says its .json file")
         if size > MOST_BYTES:
             raise ValueError("file too large")
         with path.open("rb") as file:
             digest = hashlib.file_digest(file, "sha256").hexdigest()
         # Named after its content: moving or renaming a picture does not disturb a drawing in progress.
         key = f"p-{digest[:16]}"
-        if key in self.state["pictures"] and all(part.exists() for part in self.parts(key, self.state["pictures"][key].get("lines"))):
+        if key in self.state["pictures"] and all(part.exists() for part in self.parts(key, self.state["pictures"][key]["level"])):
             return key
         if not wanted and key in self.state["unsuitable"]:
             raise ValueError(self.state["unsuitable"][key])
         with tempfile.TemporaryDirectory() as folder:
             folder = pathlib.Path(folder)
             found = converted(path, folder)
-            reason = "" if wanted else suits(found["facts"])
+            reason = "" if wanted else suits(found["level"], found["facts"])
             if reason:
                 self.state["unsuitable"][key] = reason
                 raise ValueError(reason)
-            lines = "0" in found["facts"]
-            levels = (0,) if lines else LEVELS
-            contents = [(folder / name).read_bytes() for name in [f"{level}.bin" for level in levels] + ["thumb.jpg"]]
-        for part, content in zip(self.parts(key, lines), contents):
+            contents = [(folder / name).read_bytes() for name in ("drawing.bin", "thumb.jpg")]
+        for part, content in zip(self.parts(key, found["level"]), contents):
             self.write(part, content)
-        self.state["pictures"][key] = {"width": found["width"], "height": found["height"], "areas": [found["facts"][str(level)]["areas"] for level in levels],
-                                       "version": hashlib.sha256(b"".join(contents)).hexdigest()[:10], "added": self.now} | ({"lines": True} if lines else {})
+        self.state["pictures"][key] = {"width": found["width"], "height": found["height"], "level": found["level"], "areas": found["facts"]["areas"],
+                                       "version": hashlib.sha256(b"".join(contents)).hexdigest()[:10], "added": self.now, "like": round(found["facts"].get("like", 1), 3)}
         return key
 
     def publish(self, found):
@@ -304,6 +300,7 @@ class Library:
             facts = dict(self.state["pictures"][key])
             # Pictures from before this was recorded count as the oldest.
             added[key] = facts.pop("added", 0)
+            facts.pop("like", None)
             folder = path.parts[0] if len(path.parts) > 1 else ""
             more = details(self.path(name))
             more.pop("wanted", None)

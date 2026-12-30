@@ -16,7 +16,7 @@ function png({ data, width, height }) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part("IHDR", head), part("IDAT", deflateSync(rows)), part("IEND", Buffer.alloc(0))]);
 }
 const { drawing } = lineDrawing(drawn()), PAGE = "p-00000000000000aa", bin = deflateSync(JSON.stringify(drawing)), sheet = png(drawn());
-const library = (name) => (name === "catalog.json" ? JSON.stringify({ format: 1, pictures: [{ id: PAGE, version: "0123456789", category: "cities", title: { en: "House" }, lines: true, areas: [14] }] })
+const library = (name) => (name === "catalog.json" ? JSON.stringify({ format: 1, pictures: [{ id: PAGE, version: "0123456789", category: "cities", title: { en: "House" }, level: 0, areas: 14 }] })
   : name === `drawings/${PAGE}-0.bin` ? bin : name === `thumbs/${PAGE}.jpg` ? sheet : undefined);
 const near = (a, b) => [1, 3, 5].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 4);
 
@@ -27,7 +27,7 @@ test("a line drawing from the library: found by its category, coloured freely, k
   await picturesShown(page);
   await page.click(`.grid [data-picture="${PAGE}"]`);
   await page.waitForSelector("#start");
-  assert.equal(await page.locator("#level-1, #mode-numbers").count(), 0, "nothing to choose");
+  assert.equal(await page.locator("#mode-numbers").count(), 0, "nothing to choose");
   await shot("lines-setup");
   await page.click("#start");
   await onPage(page);
@@ -68,7 +68,7 @@ test("a colouring page as an own picture, and in a backup", async (t) => {
   await page.click("#use-picture");
   await page.waitForSelector("#start", { timeout: 40_000 });
   t.diagnostic(`ready in ${Date.now() - begin} ms, ${await page.textContent("#amount")}`);
-  assert.equal(await page.locator("#level-1").count(), 0);
+  assert.equal(await page.locator("#mode-numbers").count(), 0);
   const [photo] = await page.evaluate(async () => { const { store } = await import("./js/store.js"), [{ id }] = await store.photos(); return [{ id, levels: Object.keys((await store.photo(id)).drawings) }]; });
   assert.deepEqual(photo.levels, ["0"]);
   await page.click("#start");

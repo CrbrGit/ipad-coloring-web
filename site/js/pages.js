@@ -5,7 +5,7 @@ import { dailyPicture } from "./daily.js";
 import { KEEP_ALL, offline, runningVersion, savePictures } from "./offline.js";
 import { replayOn } from "./sheet.js";
 import { rendered, Shapes } from "./drawing.js";
-import { catalog, decode, drawingsOf, exists, forget, ownPicture, photoTitle, storedPictures, thumbnail, title, urlOf } from "./pictures.js";
+import { catalog, decode, drawingOf, exists, forget, ownPicture, photoTitle, storedPictures, thumbnail, title, urlOf } from "./pictures.js";
 import { asFile, figure, tableChoice } from "./play.js";
 import { change, settings } from "./settings.js";
 import { LEVEL_NAMES } from "./setup.js";
@@ -23,7 +23,7 @@ let category = "all", unfinishedOnly = false;
 function categories() {
   const names = new Set(CATEGORIES.map(([id]) => id)), used = new Set(catalog.map((p) => p.category));
   const more = [...used].filter((name) => name && !names.has(name)).sort((a, b) => a.localeCompare(b, language)).map((name) => [name, name, "folder"]);
-  const lines = catalog.some((p) => p.lines) ? [[LINES, t("Line Drawings"), "pencil"]] : [];
+  const lines = catalog.some((p) => p.level === 0) ? [[LINES, t("Line Drawings"), "pencil"]] : [];
   return [...CATEGORIES.map(([id, name, symbol]) => [id, t(name), symbol]), ...lines, ...more, ...used.has("") ? [["", t("Other"), "folder"]] : []];
 }
 
@@ -69,29 +69,28 @@ export async function drawingsPage({ choose, resume }) {
   if (!chips.some(([id]) => id === category)) category = "all";
   const list = el("div", { class: "page" });
   const fill = () => {
-    const wanted = catalog.filter((p) => (category === "all" || (category === LINES ? p.lines : p.category === category)) && !(unfinishedOnly && done.has(p.id)));
+    const wanted = catalog.filter((p) => (category === "all" || (category === LINES ? p.level === 0 : p.category === category)) && !(unfinishedOnly && done.has(p.id)));
     list.replaceChildren(...wanted.length ? growingGrid(`${category}/${unfinishedOnly}`, wanted, (p) => card(p.id, title(p.id), photos, {
       src: progress.has(p.id) ? soFar(progress.get(p.id)) : "", progress: progress.get(p.id)?.progress, done: done.has(p.id), away: catalog.length > KEEP_ALL && !stored.has(p.id), onclick: () => choose(p.id), "data-picture": p.id,
+      extra: el("small", {}, t(LEVEL_NAMES[p.level])),
     })) : [el("p", { class: "note" }, t("You have finished all of these."))]);
   };
   fill();
   // The large picture is drawn anew: the small one is not sharp enough for it.
-  const large = image(thumbnail(daily.id));
-  drawingsOf(daily.id).then((drawings) => {
-    if (!drawings) return;
-    const { 3: hard } = drawings;
-    large.replaceWith(rendered(new Shapes(hard), hard.areas.map(([c]) => hard.palette[c]), 2200, false));
-  }).catch(console.error);
+  const large = daily && image(thumbnail(daily.id));
+  if (daily) drawingOf(daily.id).then((drawing) => { if (drawing) large.replaceWith(rendered(new Shapes(drawing), drawing.areas.map(([c]) => drawing.palette[c]), 2200, false)); }).catch(console.error);
   const open = games.filter((g) => exists(g.picture, photos));
   return el("div", { class: "page" },
-    el("button", { type: "button", class: "daily", id: "daily", onclick: () => choose(daily.id) }, large,
+    !daily ? null : el("button", { type: "button", class: "daily", id: "daily", onclick: () => choose(daily.id) }, large,
       el("span", { class: "caption" }, el("small", {}, t("Drawing of the Day")), el("b", {}, title(daily.id)), el("small", {}, date(Date.now(), { weekday: "long", day: "numeric", month: "long" })))),
     open.length ? [el("h2", {}, t("Continue")), el("div", { class: "strip" }, ...open.map((g) => card(g.picture, title(g.picture), photos, {
       src: soFar(g), progress: g.progress, "data-continue": g.picture, onclick: () => resume(g.picture),
     })))] : null,
-    choices(t("Drawings"), chips.map(([id, name, symbol]) => [id, el("span", {}, icon(symbol), name), {}]), category, (id) => { category = id; fill(); }, "chips"),
+    !catalog.length ? el("div", { class: "empty", id: "no-pictures" }, el("p", {}, offline.missing ? t("The pictures could not be fetched. Connect to the internet and try again.") : t("Fetching the pictures…")),
+      offline.missing ? button(t("Try Again"), () => location.reload(), { class: "main", id: "try-again" }) : null) : null,
+    !catalog.length ? null : choices(t("Drawings"), chips.map(([id, name, symbol]) => [id, el("span", {}, icon(symbol), name), {}]), category, (id) => { category = id; fill(); }, "chips"),
     done.size ? toggle(t("Hide finished drawings"), null, unfinishedOnly, (on) => { unfinishedOnly = on; fill(); }, { id: "unfinished" }) : null,
-    list);
+    catalog.length ? list : null);
 }
 
 export async function photosPage({ choose, show }) {
@@ -103,13 +102,13 @@ export async function photosPage({ choose, show }) {
     if (!picture || Math.min(picture.naturalWidth, picture.naturalHeight) < 200) { await inform(t("This picture could not be opened")); return; }
     const part = await chooseCrop(picture);
     if (!part) return;
-    const bar = el("progress", { max: 1, value: 0 }), wait = el("dialog", { class: "box", "aria-label": t("Drawing your picture…") }, el("h2", {}, t("Drawing your picture…")), bar);
+    const bar = el("progress", {}), wait = el("dialog", { class: "box", "aria-label": t("Drawing your picture…") }, el("h2", {}, t("Drawing your picture…")), bar);
     wait.addEventListener("cancel", (e) => e.preventDefault());
     document.body.append(wait);
     wait.showModal();
     let id = null;
     try {
-      const photo = await ownPicture(picture, part, (share) => { bar.value = share; });
+      const photo = await ownPicture(picture, part);
       await store.addPhoto(photo);
       ({ id } = photo);
     } catch (error) { console.error(error); }

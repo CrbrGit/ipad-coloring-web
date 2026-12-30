@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { colourAt, onPage, picturesShown, places, saved, site, start, stored, visit } from "./browser.mjs";
+import { catalog, colourAt, onPage, picturesShown, places, saved, start, stored, visit } from "./browser.mjs";
 
-const catalog = JSON.parse(readFileSync(`${site}data/catalog.json`)), named = (name) => catalog.find((p) => p.title.en === name).id;
+const named = (name) => catalog.find((p) => p.title.en === name).id;
 const PICTURE = named("Hallstatt in Autumn");
 /** Where a hint brings its area, on a screen with the buttons above the page. */
 const MIDDLE = [556, 399];
@@ -18,7 +17,8 @@ test("by numbers: fill, refuse, change colour, save and continue", async (t) => 
   await page.click(`[data-picture="${PICTURE}"]`);
   await page.waitForSelector("#start");
   await shot("setup");
-  await page.click("#level-1"); await page.click("#mode-numbers"); await page.click("#start");
+  assert.ok(["1", "2", "3"].includes(await page.getAttribute("#level", "data-level")), "difficulty announced");
+  await page.click("#mode-numbers"); await page.click("#start");
   await onPage(page);
   await quiet(page);
   await shot("page");
@@ -65,7 +65,7 @@ test("by numbers: fill, refuse, change colour, save and continue", async (t) => 
 
 test("a hint shows the smallest area left, in the middle and large enough", async (t) => {
   const { page, problems, shot } = await visit(t);
-  await start(page, PICTURE, 3);
+  await start(page, PICTURE);
   const all = await places(page), smallest = all.reduce((a, b) => (b.room < a.room ? b : a)), number = smallest.colour;
   assert.ok(smallest.room < 20);
   await page.click(`[data-number="${number}"]`);
@@ -81,7 +81,7 @@ test("a hint shows the smallest area left, in the middle and large enough", asyn
 
 test("free: any colour, eraser, undo, redo, done", async (t) => {
   const { page, problems, shot } = await visit(t);
-  await start(page, PICTURE, 1, "free");
+  await start(page, PICTURE, "free");
   const [a, b] = (await places(page)).filter((p) => p.room > 20);
   const at = async (p) => { await quiet(page); return colourAt(page, p.x + 8, p.y); };
   await page.click('[data-colour="#17171a"]');
@@ -168,7 +168,7 @@ test("a tap skips the show", async (t) => {
 
 test("moving and zooming: starts as large as possible, never gets lost, colours nothing by accident", async (t) => {
   const { page, problems, shot } = await visit(t);
-  await start(page, PICTURE, 3);
+  await start(page, PICTURE);
   const swipe = async (dx, dy) => { await page.mouse.move(556, 366); await page.mouse.down(); await page.mouse.move(556 + dx, 366 + dy, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(250); };
   const paper = () => page.evaluate(() => {
     const canvas = document.querySelector(".sheet-canvas"), { width: w, height: h } = canvas, { data } = canvas.getContext("2d").getImageData(0, 0, w, h), r = w / innerWidth, plain = (x, y) => { const i = (y * w + x) * 4; return Math.abs(data[i] - 0xdf) + Math.abs(data[i + 1] - 0xe3) + Math.abs(data[i + 2] - 0xea) < 9; };
@@ -220,7 +220,7 @@ for (const [language, mode] of [["en-GB", "numbers"], ["fr-FR", "free"], ["fr-FR
   const { page, shot, problems } = await visit(t, { language, size: { width: 834, height: 1112 } });
   await picturesShown(page);
   await shot(`upright-drawings-${language.slice(0, 2)}`);
-  await start(page, PICTURE, 2, mode);
+  await start(page, PICTURE, mode);
   await quiet(page);
   await shot(`upright-${language.slice(0, 2)}-${mode}`);
   const boxes = await page.evaluate(() => [...document.querySelectorAll(".bar button, .bar .time:not([hidden])")].map((b) => b.getBoundingClientRect()).map(({ left, right }) => [left, right]));

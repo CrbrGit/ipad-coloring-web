@@ -49,8 +49,8 @@ export async function readBackup(file) {
     if (!name(p?.id) || !p.id.startsWith("my-") || !number(p.addedAt)) continue;
     try {
       const drawings = {}, small = thumb(p.thumb);
-      for (const level of p.drawings?.[0] ? [0] : [1, 2, 3]) drawings[level] = (await pack(await unpack(fromText(p.drawings[level])))).buffer;
-      if (small) photos.push({ id: p.id, addedAt: p.addedAt, thumb: small, drawings });
+      for (const level of [0, 1, 2, 3]) if (p.drawings[level]) drawings[level] = (await pack(await unpack(fromText(p.drawings[level])))).buffer;
+      if (small && Object.keys(drawings).length) photos.push({ id: p.id, addedAt: p.addedAt, thumb: small, drawings });
     } catch { /* Not a drawing. */ }
   }
   return { games, finished, photos, settings: cleaned(content.settings) };

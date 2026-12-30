@@ -6,20 +6,16 @@
 export const LONGEST = 1024;
 export const UNITS = 4;
 /** Raise when drawings come out differently: the container then makes all of its own again. */
-export const EDITION = 3;
-/** Smoothing of the photo, each step after the one before. */
-const SIGMAS = [7, 13, 18];
+export const EDITION = 4;
+/** How much the photo is evened out first. */
+const SIGMA = 7;
 /**
- * Easy, medium, hard: most colours, how different they are at least, most areas, half the width of the narrowest area, how
- * similar neighbours are joined in any case, steps of SIGMAS, rounding of the areas and smoothing of the outlines.
- * 0 is only for judging whether a photo makes a good drawing.
+ * Most colours, how different they are at least, for how many places each should be used, most areas, half the width of the narrowest
+ * area, how similar neighbours are joined in any case, steps of rounding and smoothing of the outlines.
  */
-export const LEVELS = {
-  0: { colours: 20, apart: 7, areas: 190, radius: 6, similar: 40, even: 2, round: 3, steps: 3, soft: 2.4 },
-  1: { colours: 48, apart: 4, areas: 170, radius: 6.5, similar: 14, even: 2, round: 3, steps: 3, soft: 2.6 },
-  2: { colours: 95, apart: 3, areas: 400, radius: 5.5, similar: 8, even: 1, round: 2, steps: 3, soft: 2 },
-  3: { colours: 150, apart: 2.2, areas: 750, radius: 4.5, similar: 4, even: 1, round: 2, steps: 2, soft: 1.6 },
-};
+const DRAWN = { colours: 60, different: 8.5, uses: 4, most: 1200, narrowest: 3, similar: 5, steps: 2, soft: 1.1 };
+/** Easy, medium or hard, announced by the number of colours. */
+export const levelOf = (colours) => (colours < 25 ? 1 : colours <= 45 ? 2 : 3);
 
 /** Numbers that look random but are always the same (mulberry32). */
 function random(seed) {
@@ -214,7 +210,7 @@ class Heap {
 }
 
 /** Joins areas with their most similar neighbour: all that are too small, then the least important ones until few enough are left. */
-function joined({ areas, count }, lab, width, { most, radius, similar }) {
+function joined({ areas, count }, lab, width, { most, radius: usual, similar }) {
   const size = new Float64Array(count), colour = Array.from({ length: count }, () => [0, 0, 0]), next = Array.from({ length: count }, () => new Map());
   for (let i = 0; i < areas.length; i++) { const a = areas[i], c = colour[a]; size[a]++; c[0] += lab[0][i]; c[1] += lab[1][i]; c[2] += lab[2][i]; }
   colour.forEach((c, a) => { for (let j = 0; j < 3; j++) c[j] /= size[a]; });
@@ -225,12 +221,13 @@ function joined({ areas, count }, lab, width, { most, radius, similar }) {
   const deepest = new Float64Array(count), d = depths(areas, width, areas.length / width);
   for (let i = 0; i < areas.length; i++) if (d[i] > deepest[areas[i]]) deepest[areas[i]] = d[i];
   const parent = Int32Array.from({ length: count }, (_, i) => i), version = new Int32Array(count), gone = new Uint8Array(count), heap = new Heap();
-  const smallest = (2 * radius) ** 2 * 1.3;
   const rate = (a) => {
     let border = 0, best = -1, distance = Infinity;
     for (const n of next[a].values()) border += n;
     for (const [b, n] of next[a]) { const e = Math.sqrt(apart(colour[a], colour[b])) - 0.15 * Math.min(40, 100 * n / border); if (e < distance) { distance = e; best = b; } }
     if (best < 0) return;
+    // What stands out, like an eye, may be smaller than a faint shade.
+    const seen = Math.sqrt(apart(colour[a], colour[best])), radius = usual * Math.max(0.8, Math.min(1.5, 1.75 - seen / 20)), smallest = (2 * radius) ** 2 * 1.3;
     const small = size[a] < smallest || (deepest[a] / 3 < radius && size[a] / border < radius * 0.8);
     const key = small ? size[a] * 1e-7 : 1 + (Math.sqrt(apart(colour[a], colour[best])) + 4) * Math.sqrt(Math.min(size[a], size[best]));
     heap.push({ key, a, best, version: version[a], small });
@@ -391,26 +388,20 @@ function places(areas, count, width, height) {
   });
 }
 
-/** One photo, to be turned into several drawings. `data` holds red, green, blue and one unused value per pixel. */
+/** One photo, to be turned into a drawing. `data` holds red, green, blue and one unused value per pixel. */
 export class Treatment {
   constructor({ data, width, height }) {
     if (Math.max(width, height) > LONGEST || Math.min(width, height) < 100) throw new Error(`Unexpected size ${width} x ${height}`);
-    Object.assign(this, { width, height, lab: toLab(data, width * height), softer: [] });
-  }
-
-  /** The photo without its texture. Each step continues the one before. */
-  even(steps) {
-    for (let i = this.softer.length; i < steps; i++) this.softer.push(smooth(this.softer[i - 1] ?? this.lab, this.width, this.height, SIGMAS[i]));
-    return this.softer[steps - 1];
+    Object.assign(this, { width, height, lab: toLab(data, width * height) });
   }
 
   /** Gives { drawing, flat, facts }: the drawing, its colour number per pixel, and what `suits` judges. */
-  draw(level) {
-    const { colours, apart: different, areas: most, radius: narrowest, similar, even, round, steps, soft } = LEVELS[level], { width, height } = this, count = width * height;
+  draw() {
+    const { colours, different, uses, most, narrowest, similar, steps, soft } = DRAWN, { width, height } = this, count = width * height;
     // Points per pixel when the whole page is shown on an iPad held sideways, about 1000 x 666 points. Upright pictures are shown
     // smaller, so their smallest areas have to be larger; only by half, because the iPad can be turned.
-    const shown = Math.min(1000 / width, 666 / height), radius = level > 0 ? narrowest * Math.sqrt(Math.max(1, 1 / shown)) : narrowest;
-    const lab = this.even(even), next = random(7 + level);
+    const shown = Math.min(1000 / width, 666 / height), radius = narrowest * Math.sqrt(Math.max(1, 1 / shown));
+    const lab = smooth(this.lab, width, height, SIGMA), next = random(13);
     // Strong colours are picked more often: the small red bird matters more than its share of the picture.
     const points = [], weights = [];
     for (let i = 0; i < Math.max(9000, colours * 100); i++) { const p = next() * count | 0, c = [lab[0][p], lab[1][p], lab[2][p]]; points.push(c); weights.push(1 + Math.hypot(c[1], c[2]) / 18); }
@@ -421,24 +412,53 @@ export class Treatment {
     const raw = connected(map, width, height);
     let result = joined(raw, lab, width, { most, radius, similar });
     // Rounding may cut an area at a narrow place, so what is too small afterwards is joined again.
-    result = joined(connected(rounded(result.areas, width, height, round, steps), width, height), lab, width, { most, radius, similar });
+    result = joined(connected(rounded(result.areas, width, height, 1, steps), width, height), lab, width, { most, radius, similar });
 
     const plain = palette(result.colours, result.sizes.map((s) => Math.sqrt(s)), colours, next), chosen = result.colours.map((c) => closest(c, plain));
     const shares = plain.map(() => 0);
     chosen.forEach((c, a) => { shares[c] += result.sizes[a]; });
     const final = friendly(plain, shares), into = final.map((_, i) => i);
+    // Where two colours meet: how long, and how sharp the photo is there. A white sail before a pale sky has to stay apart from it.
+    const k = final.length, long = new Float64Array(k * k), sharp = new Float64Array(k * k);
+    const meet = (i, j, p, q) => {
+      const a = chosen[result.areas[i]], b = chosen[result.areas[j]];
+      if (a === b) return;
+      const d = Math.sqrt(apart([this.lab[0][p], this.lab[1][p], this.lab[2][p]], [this.lab[0][q], this.lab[1][q], this.lab[2][q]]));
+      for (const n of [a * k + b, b * k + a]) { long[n]++; sharp[n] += d; }
+    };
+    for (let y = 3; y < height - 4; y++) for (let x = 3; x < width - 4; x++) { const i = y * width + x; meet(i, i + 1, i - 2, i + 3); meet(i, i + width, i - 2 * width, i + 3 * width); }
+    const between = (i, j) => { const n = i * k + j; return apart(final[i], final[j]) * (long[n] > 80 && sharp[n] / long[n] > 7.5 ? 4 : 1); };
+    const merge = (from, to) => {
+      into.forEach((c, i) => { if (c === from) into[i] = to; });
+      shares[to] += shares[from];
+      for (let c = 0; c < k; c++) if (c !== to) for (const m of [long, sharp]) { m[to * k + c] += m[from * k + c]; m[c * k + to] = m[to * k + c]; }
+    };
     // Two shades nobody can tell apart become one, the more common of them.
     for (;;) {
       let pair = null, distance = different ** 2;
       for (let i = 0; i < final.length; i++) for (let j = 0; j < i; j++) {
         if (into[i] !== i || into[j] !== j) continue;
-        const d = toHex(final[i]) === toHex(final[j]) ? 0 : apart(final[i], final[j]);
+        const d = toHex(final[i]) === toHex(final[j]) ? 0 : between(i, j);
         if (d < distance) { distance = d; pair = shares[i] > shares[j] ? [j, i] : [i, j]; }
       }
       if (!pair) break;
       const [from, to] = pair;
-      into.forEach((c, i) => { if (c === from) into[i] = to; });
-      shares[to] += shares[from];
+      merge(from, to);
+    }
+    // A colour for only a few places becomes the nearest other one, unless it is really different: the one red boat stays red.
+    for (;;) {
+      const times = final.map(() => 0);
+      for (const c of chosen) times[into[c]]++;
+      let pair = null, lowest = Infinity;
+      for (let i = 0; i < final.length; i++) {
+        if (into[i] !== i || !times[i] || times[i] >= uses) continue;
+        let best = -1, distance = (16 + 10 / times[i]) ** 2;
+        for (let j = 0; j < final.length; j++) if (j !== i && into[j] === j && times[j]) { const d = between(i, j); if (d < distance) { distance = d; best = j; } }
+        if (best >= 0 && distance < lowest) { lowest = distance; pair = [i, best]; }
+      }
+      if (!pair) break;
+      const [from, to] = shares[pair[0]] > shares[pair[1]] ? [pair[1], pair[0]] : pair;
+      merge(from, to);
     }
     const flat = new Int32Array(count);
     for (let i = 0; i < count; i++) flat[i] = into[chosen[result.areas[i]]];
@@ -452,6 +472,7 @@ export class Treatment {
 
     const lines = outlines(areas, width, height, soft), around = rings(lines, total), labels = places(areas, total, width, height), colourOf = new Int32Array(total);
     for (let i = 0; i < count; i++) colourOf[areas[i]] = flat[i];
+    const shades = order.map((c) => plain[c]), like = likeness(this.lab, flat, shades, width, height, 1, 0, 5), shapes = likeness(this.lab, flat, shades, width, height, 3, 3, 8);
     let error = 0, border = 0;
     for (let i = 0; i < count; i += 3) error += Math.sqrt(apart([this.lab[0][i], this.lab[1][i], this.lab[2][i]], plain[order[flat[i]]]));
     for (let i = 0; i < count - width; i++) { if (areas[i] !== areas[i + width]) border++; if (areas[i] !== areas[i + 1]) border++; }
@@ -460,15 +481,15 @@ export class Treatment {
     const scale = 2 * shown / UNITS, tiny = labels.filter((l) => Math.max(...l.filter((_, i) => i % 3 === 2)) * scale < 10).length / total;
     return {
       drawing: {
-        format: 1, level, width: width * UNITS, height: height * UNITS, palette: hues,
+        format: 1, level: levelOf(hues.length), width: width * UNITS, height: height * UNITS, palette: hues,
         // Each line as its first point and then the way to the next.
         lines: lines.map(({ line }) => line.flatMap(([x, y], i) => (i ? [x - line[i - 1][0], y - line[i - 1][1]] : [x, y]))),
         areas: around.map((r, a) => [colourOf[a], r, labels[a]]),
       },
       flat,
       facts: {
-        areas: total, colours: order.length, error: error / (count / 3), pieces: raw.count, border: border / Math.sqrt(count) / Math.sqrt(total),
-        spread: Math.sqrt(order.reduce((s, c) => s + apart(plain[c], mean) * sizes[c], 0) / count), light: mean[0], tiny,
+        areas: total, colours: order.length, error: error / (count / 3), border: border / Math.sqrt(count) / Math.sqrt(total),
+        spread: Math.sqrt(order.reduce((s, c) => s + apart(plain[c], mean) * sizes[c], 0) / count), light: mean[0], tiny, like, shapes,
       },
     };
   }
@@ -533,7 +554,7 @@ export function lineFacts({ data, width, height }) {
 }
 export function isLineDrawing(picture) {
   const { paper, dark, colour, grey } = lineFacts(picture);
-  return paper > 0.55 && dark > 0.005 && dark < 0.35 && colour < 0.02 && grey < 0.03;
+  return paper > 0.55 && dark > 0.005 && dark < 0.35 && colour < 0.02 && grey < 0.01;
 }
 
 /** Points near both ends of each long straight part: drawn as curves, its corners would otherwise be rounded far too much. */
@@ -605,4 +626,38 @@ export function lineDrawing({ data, width, height }) {
     facts: { areas: kept.length, tiny: labels.filter((l) => l[2] * shown < 10).length / kept.length, largest: Math.max(...sizes) / count },
     small: { data: small, width: w, height: h },
   };
+}
+
+/** The mean around each point, `r` to each side. */
+function means(f, w, h, r) {
+  const sums = new Float64Array((w + 1) * (h + 1)), result = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0, row = 0; x < w; x++) { row += f[y * w + x]; sums[(y + 1) * (w + 1) + x + 1] = sums[y * (w + 1) + x + 1] + row; }
+  for (let y = 0; y < h; y++) {
+    const top = Math.max(0, y - r) * (w + 1), end = Math.min(h, y + r + 1) * (w + 1), high = (end - top) / (w + 1);
+    for (let x = 0; x < w; x++) { const left = Math.max(0, x - r), right = Math.min(w, x + r + 1); result[y * w + x] = (sums[end + right] - sums[top + right] - sums[end + left] + sums[top + left]) / ((right - left) * high); }
+  }
+  return result;
+}
+/**
+ * How well the drawing shows what the photo does, 0 to 1: whether light and dark and the colours change in the same way around each point
+ * (as in SSIM), where the photo shows something. `like` with the texture, `shapes` for what is still there when seen from further away.
+ */
+function likeness(lab, flat, colours, width, height, blurOwn, blurDrawn, reach) {
+  const w = width >> 1, h = height >> 1, n = w * h, own = new Float32Array(n), drawn = new Float32Array(n), both = new Float32Array(n);
+  for (let j = 0; j < 3; j++) {
+    const p = new Float32Array(n), q = new Float32Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      for (const i of [2 * y * width + 2 * x, 2 * y * width + 2 * x + 1, (2 * y + 1) * width + 2 * x, (2 * y + 1) * width + 2 * x + 1]) { p[y * w + x] += lab[j][i] / 4; q[y * w + x] += colours[flat[i]][j] / 4; }
+    }
+    const a = means(p, w, h, blurOwn), b = means(q, w, h, blurDrawn), product = (u, v) => means(u.map((value, i) => value * v[i]), w, h, reach);
+    const ma = means(a, w, h, reach), mb = means(b, w, h, reach), aa = product(a, a), bb = product(b, b), ab = product(a, b);
+    for (let i = 0; i < n; i++) { own[i] += aa[i] - ma[i] ** 2; drawn[i] += bb[i] - mb[i] ** 2; both[i] += ab[i] - ma[i] * mb[i]; }
+  }
+  let sum = 0, all = 0;
+  for (let i = 0; i < n; i++) {
+    const strength = Math.sqrt(Math.max(0, own[i])), weight = Math.min(strength, 15);
+    if (strength < 2) continue;
+    sum += (2 * both[i] + 12) / (own[i] + drawn[i] + 12) * weight; all += weight;
+  }
+  return all ? sum / all : 1;
 }

@@ -2,17 +2,17 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { onPage, picturesShown, saved, site, start, stored, visit } from "./browser.mjs";
+import { catalog, onPage, picturesShown, samples, saved, start, stored, visit } from "./browser.mjs";
 
-const catalog = JSON.parse(readFileSync(`${site}data/catalog.json`)), [{ id: sample }] = catalog;
+const [SAMPLE] = catalog, { id: sample } = SAMPLE;
 const id = (n) => `p-${n.toString(16).padStart(16, "0")}`;
-const entry = (n) => ({ id: id(n), version: "0123456789", category: ["nature", "animals", "Family", ""][n % 4], title: n % 10 ? { en: `Picture ${n}` } : {}, areas: [10, 20, 30], author: "Somebody", license: "CC0", source: "https://example.org/" });
-const THUMB = readFileSync(`${site}thumbs/${sample}.jpg`), DRAWINGS = [1, 2, 3].map((l) => readFileSync(`${site}drawings/${sample}-${l}.bin`));
+const entry = (n) => ({ id: id(n), version: "0123456789", category: ["nature", "animals", "Family", ""][n % 4], title: n % 10 ? { en: `Picture ${n}` } : {}, level: SAMPLE.level, areas: 20, author: "Somebody", license: "CC0", source: "https://example.org/" });
+const THUMB = readFileSync(new URL(`thumbs/${sample}.jpg`, samples)), DRAWING = readFileSync(new URL(`drawings/${sample}-${SAMPLE.level}.bin`, samples));
 /** Answers like a server with these pictures. */
 const library = (entries) => (name) => {
   if (name === "catalog.json") return JSON.stringify({ format: 1, pictures: entries });
   const wanted = name.match(/p-[0-9a-f]{16}/)?.[0];
-  return entries.some((e) => e.id === wanted) ? (name.startsWith("thumbs/") ? THUMB : DRAWINGS[Number(name.match(/-(\d)\.bin$/)[1]) - 1]) : undefined;
+  return entries.some((e) => e.id === wanted) ? (name.startsWith("thumbs/") ? THUMB : name.endsWith(`-${SAMPLE.level}.bin`) ? DRAWING : undefined) : undefined;
 };
 const settled = async (page) => { await page.click("#tab-settings"); await page.waitForSelector('#offline-status[data-ready="true"]', { timeout: 80_000 }); };
 
@@ -22,14 +22,14 @@ test("3,000 pictures: small ones and the next drawings on the device, the rest o
   assert.equal(await page.locator(".grid .card").count(), 60, "only the first cards are created");
   await settled(page);
   const kept = await page.evaluate(async () => { const names = await caches.keys(), count = async (start) => (await (await caches.open(names.find((n) => n.startsWith(start)))).keys()).map((r) => r.url); return { drawings: await count("coloring-pictures"), library: (await count("coloring-library")).length }; });
-  assert.deepEqual([kept.library, kept.drawings.length], [3001, 51 * 3]);
+  assert.deepEqual([kept.library, kept.drawings.length], [3001, 51]);
   t.diagnostic(await page.textContent("#offline-status"));
   await page.click("#tab-drawings");
   await page.click('.chips [data-value="Family"]');
   await picturesShown(page);
   await shot("library-family");
   const away = await page.locator(".grid .card:has(.away)").last().getAttribute("data-picture");
-  await start(page, away, 1);
+  await start(page, away);
   await page.click("#back");
   await page.waitForSelector(`[data-continue="${away}"]`);
   await settled(page);
@@ -45,7 +45,7 @@ test("3,000 pictures: small ones and the next drawings on the device, the rest o
 
 test("a picture removed or changed on the server does not disturb a drawing in progress", async (t) => {
   const { page, server, problems } = await visit(t, { library: library([entry(1), entry(2)]) });
-  await start(page, id(1), 1);
+  await start(page, id(1));
   await page.click("#back");
   await settled(page);
   server.state.library = library([entry(2), entry(3)]);
@@ -68,7 +68,9 @@ test("an own picture becomes a drawing, and a backup brings everything to anothe
   await page.waitForSelector("#start", { timeout: 40_000 });
   t.diagnostic(`drawn in ${Date.now() - begin} ms, ${await page.textContent("#amount")}`);
   await shot("own-setup");
-  await page.click("#level-2"); await page.click("#mode-free"); await page.click("#start");
+  const level = Number(await page.getAttribute("#level", "data-level"));
+  assert.deepEqual(await page.evaluate(async () => { const { store } = await import("./js/store.js"), [{ id }] = await store.photos(); return Object.keys((await store.photo(id)).drawings); }), [String(level)], "one drawing");
+  await page.click("#mode-free"); await page.click("#start");
   await onPage(page);
   await page.mouse.click(500, 400);
   await page.waitForTimeout(500);
@@ -95,9 +97,26 @@ test("an own picture becomes a drawing, and a backup brings everything to anothe
   await page.click("#tab-photos");
   await page.waitForSelector(`[data-picture="${photo}"]`);
   const after = await saved(page);
-  assert.deepEqual([after.steps, after.picture, after.level, after.mode, after.small], [before.steps, photo, 2, "free", before.small]);
+  assert.deepEqual([after.steps, after.picture, after.level, after.mode, after.small], [before.steps, photo, level, "free", before.small]);
   await page.click(`[data-picture="${photo}"]`);
   await page.click("#continue");
   await onPage(page);
   assert.deepEqual([problems, elsewhere], [[], []]);
+});
+
+test("without any picture: says so, tries again, and own pictures work meanwhile", async (t) => {
+  let there = false;
+  const real = library([entry(1)]);
+  const { page, shot } = await visit(t, { library: (name) => (there ? real(name) : undefined), language: "fr-FR" });
+  await page.waitForSelector("#try-again");
+  assert.match(await page.textContent("#no-pictures"), /n'ont pas pu être chargées/);
+  assert.equal(await page.locator("#daily, .chips").count(), 0);
+  await shot("no-pictures");
+  await page.click("#tab-photos");
+  await page.waitForSelector("#photo-file", { state: "attached" });
+  await page.click("#tab-drawings");
+  there = true;
+  await page.click("#try-again");
+  await page.waitForSelector(`[data-picture="${id(1)}"]`);
+  await page.waitForSelector("#daily");
 });

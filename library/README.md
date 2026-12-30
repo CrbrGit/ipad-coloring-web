@@ -1,6 +1,6 @@
 # Picture library for the colouring app
 
-You put pictures into a folder. This small container turns each into three drawings, easy, medium and hard, and writes the list that the web app reads. The web server only delivers the finished files, so nobody notices when the container is not running. The folder may be the same as the jigsaw's.
+You put pictures into a folder. This small container turns each into a drawing and writes the list that the web app reads. The web server only delivers the finished files, so nobody notices when the container is not running. The folder may be the same as the jigsaw's.
 
 It runs on AMD and ARM, opens no port and has no network access. It only reads your pictures and never changes them.
 
@@ -45,11 +45,11 @@ With Apache nothing else is needed. If the result should lie elsewhere, use for 
       {"title": {"en": "Red fox", "fr": "Renard roux"}, "author": "Name", "source": "https://…", "license": "CC0"}
 
 - Pages of colouring books, black lines on white, are recognised. They keep their lines, are for free colouring, and also appear under "Line Drawings".
-- Pictures that make a confusing drawing are left out: foliage, moss, crowds, fog. `docker compose logs` says why. To have one anyway, add `"coloring": true` to its `.json` file.
+- Pictures in whose drawing things are hard to recognise are left out, often more than half: foliage, moss, crowds, fog, glass, dark paintings. `docker compose logs` says why. To have one anyway, add `"coloring": true` to its `.json` file, or `"coloring": false` to leave one out.
 
 **Whoever can open the app's address can also see these pictures.**
 
-The three drawings and the small picture take about 0.15 MB together. The photo itself is not published. On a small ARM computer one picture may take 5 to 20 seconds; `WORKERS` in `compose.yaml` allows several at a time, each with a processor and about 200 MB.
+The drawing and the small picture take about 0.08 MB together. The photo itself is not published. On a small ARM computer one picture may take 5 to 20 seconds; `WORKERS` in `compose.yaml` allows several at a time, each with a processor and about 200 MB.
 
 ### Pictures for the colouring app only
 
@@ -80,7 +80,7 @@ What the player did is stored on the iPad for one address. Create a backup in th
 | `User 1000 may not write to /output` | Owner of the result folder, see step 3 |
 | `the input folder is empty; nothing is removed` | Wrong path, or the disk is not mounted |
 | `left out …: too small` or `too narrow` | See the limits above |
-| `left out …: too much fine detail`, `too many tiny areas`, `hardly anything to colour in` or `almost the same colour` | It would be no pleasure; see `"coloring": true` above |
+| `left out …: things in it are hard to recognise`, `too many tiny areas`, `hardly anything to colour in` or `almost the same colour` | It would be no pleasure; see `"coloring": true` above |
 | `left out …: stopped with -9, perhaps out of memory` | Picture too large for `mem_limit`; raise it or shrink the picture |
 | A picture that was left out is not tried again | It is, as soon as the file changes |
 | New pictures do not appear in the app | Look at `catalog.json` as in step 5; then close and open the app |

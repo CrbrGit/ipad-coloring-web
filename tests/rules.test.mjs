@@ -6,7 +6,7 @@ import { pack, unpack } from "../site/js/drawing.js";
 import { Treatment } from "../site/js/treatment.js";
 import { photo } from "./drawings.mjs";
 
-const { drawing } = new Treatment(photo()).draw(2);
+const { drawing } = new Treatment(photo()).draw();
 const start = (mode) => Game.create({ picture: "p-1", drawing: structuredClone(drawing), mode });
 const again = (game) => new Game(JSON.parse(JSON.stringify(game)));
 

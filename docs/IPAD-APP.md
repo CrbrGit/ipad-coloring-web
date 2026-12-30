@@ -17,7 +17,7 @@ Specification only. Nothing of this is built yet. It should do what the web app 
 | Treatment of own photos | `treatment.js` unchanged in `JavaScriptCore`, off the main thread, pixels as a typed array. It has no browser dependency; `export` must be removed when bundling. JavaScriptCore inside an app runs without the JIT compiler, so it may take well over ten seconds: measure first. If over 20, port it to Swift and compare with test vectors made by the JavaScript. |
 | Line drawings | `isLineDrawing` and `lineDrawing` of the same file. The ink is one `CGPath`, filled over the areas in both bitmaps. |
 | Day's drawing | `Daily` from `JigsawCore`. |
-| Library | `Library` from the jigsaw app, with three `.bin` files per picture in place of one `.jpg`. Same rules for what is stored. |
+| Library | `Library` from the jigsaw app, with one `.bin` file per picture in place of one `.jpg`. Same rules for what is stored. |
 | Data | SwiftData: `SavedGame`, `FinishedDrawing`, `OwnPicture`; drawings and small pictures as external storage. |
 
 ## The page
@@ -42,7 +42,7 @@ Reads and writes the backup format of the web app, so that a player can move fro
 
 ## Tests
 
-- `ColoringCore`: the rules from `tests/rules.test.mjs`, all bundled drawings valid and drawn without gaps, vectors for the treatment, a web backup as a fixture.
+- `ColoringCore`: the rules from `tests/rules.test.mjs`, all sample drawings in `tests/library` valid and drawn without gaps, vectors for the treatment, a web backup as a fixture.
 - App: fill by numbers to the end, free colouring with undo, continue after restart, own photo, server unreachable, French, upright and sideways, screenshots of each.
 - Speed, with 750 areas on the iPad Air 3: 60 frames per second while moving, exact picture within 0.1 seconds after the fingers rest, opening a drawing in under 0.5 seconds, less than 300 MB of memory.
 

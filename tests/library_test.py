@@ -31,7 +31,7 @@ class LibraryTest(unittest.TestCase):
         # Colourful enough to be worth colouring in, and different for each colour name and size.
         image, chance = Image.new("RGB", size, colour), random.Random(f"{colour}{size}")
         draw = ImageDraw.Draw(image)
-        for _ in range(60):
+        for _ in range(90):
             x, y, r = chance.randrange(size[0]), chance.randrange(size[1]), chance.randrange(30, 90) * size[0] // 1000
             draw.ellipse((x - r, y - r, x + r, y + r), fill=tuple(chance.randrange(256) for _ in range(3)))
         if plain:
@@ -45,7 +45,7 @@ class LibraryTest(unittest.TestCase):
 
     def outputs(self):
         names = [p.stem.rsplit("-", 1) for p in (self.output / "drawings").iterdir()]
-        self.assertTrue(all(sum(n == name for n, _ in names) == 3 for name, _ in names))
+        self.assertTrue(len({name for name, _ in names}) == len(names))
         return sorted({name for name, _ in names}), sorted(p.stem for p in (self.output / "thumbs").iterdir())
 
     def test_folders_and_names(self):
@@ -80,9 +80,11 @@ class LibraryTest(unittest.TestCase):
         with Image.open(path) as image:
             self.assertFalse(image.getexif())
             self.assertEqual(image.size, (384, 512))
-        for level, areas in zip((1, 2, 3), entry["areas"]):
-            drawing = json.loads(zlib.decompress((self.output / "drawings" / f"{entry['id']}-{level}.bin").read_bytes()))
-            self.assertEqual((drawing["level"], drawing["width"], drawing["height"], len(drawing["areas"])), (level, 3072, 4096, areas))
+        [path] = (self.output / "drawings").iterdir()
+        drawing = json.loads(zlib.decompress(path.read_bytes()))
+        self.assertEqual(path.name, f"{entry['id']}-{entry['level']}.bin")
+        self.assertEqual((drawing["level"], drawing["width"], drawing["height"], len(drawing["areas"])), (entry["level"], 3072, 4096, entry["areas"]))
+        self.assertNotIn("like", entry)
 
     def test_unsuitable_pictures_are_left_out_unless_wanted(self):
         path = self.picture("Nature/Fog.jpg", plain=True)
@@ -156,7 +158,7 @@ class LibraryTest(unittest.TestCase):
         page("Boxes.png", 20)
         page("Nearly empty.png", 3)
         [entry] = self.run_once()[1]
-        self.assertEqual((entry["title"]["en"], entry["lines"], entry["areas"], entry["width"], entry["height"]), ("Boxes", True, [21], 2048, 1638))
+        self.assertEqual((entry["title"]["en"], entry["level"], entry["areas"], entry["width"], entry["height"]), ("Boxes", 0, 21, 2048, 1638))
         self.assertEqual([p.name for p in (self.output / "drawings").iterdir()], [f"{entry['id']}-0.bin"])
         drawing = json.loads(zlib.decompress((self.output / "drawings" / f"{entry['id']}-0.bin").read_bytes()))
         self.assertEqual((drawing["level"], len(drawing["areas"]), len(drawing["ink"])), (0, 21, 40))
@@ -166,18 +168,20 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual((self.output / "drawings" / f"{entry['id']}-0.bin").stat().st_mtime_ns, before)
 
     def test_what_suits(self):
-        def why(tiny=0.1, **judged):
-            return prepare.suits({"judged": {"error": 5, "pieces": 1000, "spread": 30, "areas": 100} | judged, "3": {"tiny": tiny}})
+        def why(**facts):
+            return prepare.suits(2, {"like": 0.8, "shapes": 0.9, "spread": 30, "areas": 100, "colours": 30, "tiny": 0.3} | facts)
         self.assertEqual(why(), "")
-        self.assertIn("tiny", why(tiny=0.3))
-        self.assertIn("detail", why(error=14))
+        self.assertIn("tiny", why(tiny=0.7))
+        self.assertIn("recognise", why(like=0.7))
+        self.assertIn("recognise", why(shapes=0.8))
+        self.assertIn("hardly", why(colours=5))
         self.assertIn("hardly", why(areas=20))
         self.assertIn("same colour", why(spread=5))
 
     def test_a_new_edition_makes_everything_again(self):
         self.picture("Nature/One.jpg")
         [entry] = self.run_once()[1]
-        path = self.output / "drawings" / f"{entry['id']}-1.bin"
+        path = self.output / "drawings" / f"{entry['id']}-{entry['level']}.bin"
         drawing = path.read_bytes()
         path.write_bytes(b"old")
         self.run_once()
@@ -185,6 +189,10 @@ class LibraryTest(unittest.TestCase):
         with unittest.mock.patch.object(prepare, "EDITION", prepare.EDITION + 1):
             self.assertEqual(len(self.run_once()[1]), 1)
         self.assertEqual(path.read_bytes(), drawing)
+        # A drawing at another level, as earlier editions had them.
+        path.with_name(f"{entry['id']}-9.bin").write_bytes(b"old")
+        self.run_once()
+        self.assertEqual(list(path.parent.iterdir()), [path])
 
     def test_an_empty_folder_removes_nothing(self):
         path = self.picture("One.jpg")

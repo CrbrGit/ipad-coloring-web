@@ -14,11 +14,13 @@ let browser;
 before(async () => { mkdirSync(shots, { recursive: true }); browser = await webkit.launch(); });
 after(() => browser.close());
 
-/** An empty library, as the server program writes it before there are pictures. */
-const NO_LIBRARY = JSON.stringify({ format: 1, pictures: [] });
+/** A small library as library/prepare.py makes it, see samples.py. */
+export const samples = new URL("library/", import.meta.url);
+export const catalog = JSON.parse(readFileSync(new URL("catalog.json", samples))).pictures;
+const sampled = (name) => { const file = new URL(name, samples); return existsSync(file) ? readFileSync(file) : undefined; };
 
 /** Serves the site in a subfolder, as a real server might. `library(name)` gives the content of files in the picture library. `changed` replaces the content of single files, or is a function giving it for the `v` in the address. */
-async function serve(library = () => undefined) {
+async function serve(library = sampled) {
   const changed = {}, asked = [];
   const state = { library };
   const server = createServer((request, response) => {
@@ -26,7 +28,7 @@ async function serve(library = () => undefined) {
     asked.push(name);
     if (state.silent) return;
     if (name.startsWith("library/")) {
-      const content = state.library(name.slice(8)) ?? (name === "library/catalog.json" ? NO_LIBRARY : undefined);
+      const content = state.library(name.slice(8));
       response.writeHead(content ? 200 : 404, { "content-type": types[extname(name)] }).end(content);
       return;
     }
@@ -72,9 +74,8 @@ export const stored = (page, what, ...values) => page.evaluate(async ([name, arg
 export const saved = (page) => page.evaluate(async () => { const { store } = await import("./js/store.js"), [game] = await store.games(); if (!game) return undefined; const { drawing, thumb, ...rest } = game; return { ...rest, small: thumb?.size ?? 0 }; });
 
 /** Opens a picture and begins to colour it in. */
-export async function start(page, picture, level = 1, mode = "numbers") {
+export async function start(page, picture, mode = "numbers") {
   await page.click(`[data-picture="${picture}"]`);
-  await page.click(`#level-${level}`);
   await page.click(`#mode-${mode}`);
   await page.click("#start");
   await onPage(page);

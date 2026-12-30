@@ -1,6 +1,6 @@
 import { rendered, Shapes } from "./drawing.js";
 import { Game } from "./game.js";
-import { drawingsOf, known, remember, title } from "./pictures.js";
+import { drawingOf, known, remember, title } from "./pictures.js";
 import { change, settings } from "./settings.js";
 import { store } from "./store.js";
 import { k, percent, t } from "./texts.js";
@@ -18,18 +18,20 @@ function about(picture) {
     author || license ? el("p", {}, [author, license].filter(Boolean).join(" · ")) : null, source ? el("p", { class: "source" }, source) : null);
 }
 
-/** Lets the player choose the difficulty. Gives a game to play, or undefined. */
+/** Shows how difficult a picture is and lets the player choose how to colour it. Gives a game to play, or undefined. */
 export async function setup(id) {
   // Shows a sign, by the style sheet and after a moment, while a picture is fetched.
   document.body.classList.add("waiting");
-  let drawings;
-  try { drawings = await drawingsOf(id); } finally { document.body.classList.remove("waiting"); }
-  if (!drawings) { await inform(t("This picture is not saved on this device yet. Connect to the internet and try again.")); return undefined; }
+  const saved = await store.game(id);
+  let drawing;
+  // Without the picture's drawing, one in progress still goes on.
+  try { drawing = await drawingOf(id) ?? saved?.drawing; } finally { document.body.classList.remove("waiting"); }
+  if (!drawing) { await inform(t("This picture is not saved on this device yet. Connect to the internet and try again.")); return undefined; }
   // A line drawing: nothing to choose, always free.
-  const lines = drawings[0], chosen = () => lines ?? drawings[settings.level], mode = () => (lines ? "free" : settings.mode);
-  const saved = await store.game(id), canvas = el("canvas", { class: "preview", id: "preview" }), amount = el("p", { class: "note", id: "amount" });
+  const lines = drawing.level === 0, mode = () => (lines ? "free" : settings.mode);
+  const canvas = el("canvas", { class: "preview", id: "preview" }), amount = el("p", { class: "note", id: "amount" });
   const draw = () => {
-    const drawing = chosen(), shapes = new Shapes(drawing), aspect = drawing.width / drawing.height;
+    const shapes = new Shapes(drawing), aspect = drawing.width / drawing.height;
     const w = Math.min(560, (lines ? 470 : 300) * aspect), size = 2 * Math.max(w, w / aspect);
     const colours = drawing.areas.map(([c]) => drawing.palette[c]), coloured = rendered(shapes, colours, size, true), blank = rendered(shapes, [], size, true);
     canvas.width = coloured.width;
@@ -44,10 +46,11 @@ export async function setup(id) {
     ctx.drawImage(coloured, 0, 0);
     ctx.restore();
     for (const c of [coloured, blank]) c.width = c.height = 0;
-    amount.textContent = mode() === "free" ? t("%lld areas, in any colours you like", drawing.areas.length) : t("%lld areas in %@ colours", drawing.areas.length, String(drawing.palette.length));
+    amount.replaceChildren(el("b", { id: "level", "data-level": drawing.level }, t(LEVEL_NAMES[drawing.level])), " · ",
+      mode() === "free" ? t("%lld areas, in any colours you like", drawing.areas.length) : t("%lld areas in %@ colours", drawing.areas.length, String(drawing.palette.length)));
   };
   const create = () => {
-    const game = Game.create({ picture: id, drawing: chosen(), mode: mode() });
+    const game = Game.create({ picture: id, drawing, mode: mode() });
     if (nearlyDone) game.drawing.areas.slice(3).forEach(([colour], i) => (game.free ? game.paint(i + 3, game.drawing.palette[colour]) : game.fill(i + 3, colour)));
     return game;
   };
@@ -55,7 +58,6 @@ export async function setup(id) {
   remember(id);
   return sheet(title(id), (close) => [
     canvas, amount,
-    lines ? null : choices(t("Difficulty"), [1, 2, 3].map((level) => [level, t(LEVEL_NAMES[level]), { id: `level-${level}` }]), settings.level, (level) => { change({ level }); draw(); }),
     lines ? null : choices(t("How to colour"), [["numbers", t("By numbers"), { id: "mode-numbers" }], ["free", t("Free choice of colours"), { id: "mode-free" }]], settings.mode, (mode) => { change({ mode }); draw(); }),
     el("footer", { class: "row" }, saved
       ? [button(t("Continue (%@)", percent(saved.progress)), () => close(saved), { class: "main", id: "continue" }),
