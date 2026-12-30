@@ -40,6 +40,18 @@ JSON, compressed with zlib (RFC 1950). One file per level, 10 to 70 KB.
 
 Readers check everything before use: ranges, indices, colours as `#rrggbb` (`checkedDrawing`).
 
+## Line drawings
+
+A page of a colouring book: black lines on paper, without colours. It is recognised by its pixels: more than 55 % paper, 0.5 to 35 % dark, hardly any colour (2 %) or even grey (3 %), each compared with the paper around it, so that shadows and yellow paper do not matter.
+
+Input: exactly 2048 pixels on the longest side; smaller pictures are enlarged. Darker than 72 % of the paper is ink. Lines are thickened by a pixel to close small gaps; what is left of the paper becomes the areas, without those narrower than about 8 pixels. The areas then grow below the lines until they meet, and take in the strips and specks left over.
+
+The file is a drawing like the others, with these differences: `level` is 0, `palette` is `["#ffffff"]`, and `ink` holds closed lines, in the same notation as `lines`, filled black with the even-odd rule on top of everything, in place of outlines. The ink also stays when the drawing is done.
+
+There is one version, `drawings/<id>-0.bin`, and its entry in the list has `"lines": true`. It can only be coloured freely, and is never the drawing of the day.
+
+The server leaves out those with fewer than 12 areas, with one area covering more than 93 %, or with more than 65 % of the areas less than 10 points wide.
+
 ## Library
 
 `library/catalog.json`: `{"format": 1, "pictures": […]}`, newest first. Each picture has `id` (`p-` and 16 hexadecimal digits), `version` (10 digits), `category`, `title` by language, `width`, `height`, `areas` (per level), and optionally `author`, `source`, `license`. Files: `drawings/<id>-<level>.bin?v=<version>` and `thumbs/<id>.jpg?v=<version>` (512 pixels). Categories are `nature`, `animals`, `cities`, `art`, `space`, `food`, "" for others, or any own name.

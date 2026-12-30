@@ -144,6 +144,27 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(titles(4000), ["X", "A", "Y", "C", "B"])
         self.assertNotIn("added", (self.output / "catalog.json").read_text())
 
+    def test_line_drawings(self):
+        def page(name, boxes):
+            image = Image.new("RGB", (1000, 800), "white")
+            draw = ImageDraw.Draw(image)
+            for i in range(boxes):
+                x, y = 60 + i % 6 * 150, 60 + i // 6 * 170
+                draw.rectangle((x, y, x + 120, y + 130), outline="black", width=4)
+            (self.input / "Nature").mkdir(exist_ok=True)
+            image.save(self.input / "Nature" / name)
+        page("Boxes.png", 20)
+        page("Nearly empty.png", 3)
+        [entry] = self.run_once()[1]
+        self.assertEqual((entry["title"]["en"], entry["lines"], entry["areas"], entry["width"], entry["height"]), ("Boxes", True, [21], 2048, 1638))
+        self.assertEqual([p.name for p in (self.output / "drawings").iterdir()], [f"{entry['id']}-0.bin"])
+        drawing = json.loads(zlib.decompress((self.output / "drawings" / f"{entry['id']}-0.bin").read_bytes()))
+        self.assertEqual((drawing["level"], len(drawing["areas"]), len(drawing["ink"])), (0, 21, 40))
+        before = (self.output / "drawings" / f"{entry['id']}-0.bin").stat().st_mtime_ns
+        (self.input / "Nature/Boxes.png").rename(self.input / "Nature/Squares.png")
+        self.assertEqual(self.run_once()[1][0]["title"]["en"], "Squares")
+        self.assertEqual((self.output / "drawings" / f"{entry['id']}-0.bin").stat().st_mtime_ns, before)
+
     def test_what_suits(self):
         def why(tiny=0.1, **judged):
             return prepare.suits({"judged": {"error": 5, "pieces": 1000, "spread": 30, "areas": 100} | judged, "3": {"tiny": tiny}})

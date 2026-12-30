@@ -484,3 +484,125 @@ export function miniature({ drawing, flat }, width, height) {
   }
   return { data, width: w, height: h };
 }
+
+// Drawings made of lines: a page of a colouring book, scanned or as a file. Its lines stay as they are and lie on top; the paper
+// between them becomes the areas. They have no colours of their own, so they are for free colouring only.
+
+/** Lines need more pixels than colours. The caller also enlarges smaller pictures to this size. */
+export const LONGEST_LINES = 2048;
+const INK = { dark: 0.72, narrow: 3, most: 1500 };
+
+/** How light each pixel is compared with the paper around it: 1 is paper, 0 black. So shadows and yellow paper do not matter. */
+function onPaper(data, width, height) {
+  const count = width * height, block = Math.ceil(Math.max(width, height) / 32), W = Math.ceil(width / block), H = Math.ceil(height / block), light = new Float32Array(count);
+  for (let i = 0, p = 0; i < count; i++, p += 4) light[i] = 0.3 * data[p] + 0.59 * data[p + 1] + 0.11 * data[p + 2];
+  // The light part of each block, and of the whole picture.
+  const histograms = Array.from({ length: W * H }, () => new Uint32Array(256)), whole = new Uint32Array(256);
+  for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) { histograms[Math.floor(y / block) * W + Math.floor(x / block)][light[i] | 0]++; whole[light[i] | 0]++; }
+  const bright = (h) => { let left = h.reduce((s, n) => s + n, 0) * 0.1, v = 255; while (v > 1 && (left -= h[v]) > 0) v--; return v; };
+  const least = Math.max(20, bright(whole) * 0.6), own = histograms.map((h) => Math.max(least, bright(h)));
+  // Large black parts are not paper: the lightest block near them counts.
+  const paper = own.map((_, n) => { const x = n % W, y = (n - x) / W; let best = 0; for (let v = Math.max(0, y - 2); v <= Math.min(H - 1, y + 2); v++) for (let u = Math.max(0, x - 2); u <= Math.min(W - 1, x + 2); u++) best = Math.max(best, own[v * W + u]); return best; });
+  for (let y = 0, i = 0; y < height; y++) {
+    const v = Math.max(0, Math.min(H - 1, (y + 0.5) / block - 0.5)), v0 = Math.floor(v), v1 = Math.min(H - 1, v0 + 1), fv = v - v0;
+    for (let x = 0; x < width; x++, i++) {
+      const u = Math.max(0, Math.min(W - 1, (x + 0.5) / block - 0.5)), u0 = Math.floor(u), u1 = Math.min(W - 1, u0 + 1), fu = u - u0;
+      light[i] /= (paper[v0 * W + u0] * (1 - fu) + paper[v0 * W + u1] * fu) * (1 - fv) + (paper[v1 * W + u0] * (1 - fu) + paper[v1 * W + u1] * fu) * fv;
+    }
+  }
+  return light;
+}
+
+/** What tells a line drawing from a photo or painting: much empty paper, some dark lines, hardly any colour or even grey. */
+export function lineFacts({ data, width, height }) {
+  const light = onPaper(data, width, height), count = width * height, whitest = [0, 1, 2].map((j) => {
+    const h = new Uint32Array(256);
+    for (let i = j; i < data.length; i += 4) h[data[i]]++;
+    let left = count * 0.1, v = 255;
+    while (v > 1 && (left -= h[v]) > 0) v--;
+    return v;
+  });
+  let paper = 0, dark = 0, colour = 0, grey = 0;
+  for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) {
+    const l = light[i], c = [0, 1, 2].map((j) => data[i * 4 + j] / whitest[j]);
+    if (l > 0.85) paper++; else if (l < 0.5) dark++;
+    if (Math.max(...c) - Math.min(...c) > 0.2) colour++;
+    if (l > 0.3 && l < 0.85 && x + 2 < width && y + 2 < height && Math.abs(l - light[i + 2]) < 0.06 && Math.abs(l - light[i + 2 * width]) < 0.06) grey++;
+  }
+  return { paper: paper / count, dark: dark / count, colour: colour / count, grey: grey / count };
+}
+export function isLineDrawing(picture) {
+  const { paper, dark, colour, grey } = lineFacts(picture);
+  return paper > 0.55 && dark > 0.005 && dark < 0.35 && colour < 0.02 && grey < 0.03;
+}
+
+/** Points near both ends of each long straight part: drawn as curves, its corners would otherwise be rounded far too much. */
+function firm(line) {
+  const near = 2 * UNITS;
+  return line.flatMap(([x, y], i) => {
+    if (!i) return [[x, y]];
+    const [u, v] = line[i - 1], length = Math.hypot(x - u, y - v), part = near / length;
+    return length < 3 * near ? [[x, y]] : [[Math.round(u + (x - u) * part), Math.round(v + (y - v) * part)], [Math.round(x + (u - x) * part), Math.round(y + (v - y) * part)], [x, y]];
+  });
+}
+
+/** Turns a line drawing into areas and ink. Gives { drawing, facts, small }, the last as a picture a quarter as large. */
+export function lineDrawing({ data, width, height }) {
+  if (Math.max(width, height) > LONGEST_LINES || Math.min(width, height) < 100) throw new Error(`Unexpected size ${width} x ${height}`);
+  const count = width * height, light = onPaper(data, width, height), ink = Int32Array.from(light, (l) => (l < INK.dark ? 1 : 0));
+  // Dust.
+  const spots = connected(ink, width, height), size = new Int32Array(spots.count);
+  for (const a of spots.areas) size[a]++;
+  for (let i = 0; i < count; i++) if (ink[i] && size[spots.areas[i]] < 10) ink[i] = 0;
+  // Slightly thicker lines close the small gaps in them. What is left of the paper are the areas, without those too narrow to colour.
+  const wall = Int32Array.from(ink);
+  for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i++) if (ink[i]) {
+    if (x) wall[i - 1] = 1;
+    if (x < width - 1) wall[i + 1] = 1;
+    if (y) wall[i - width] = 1;
+    if (y < height - 1) wall[i + width] = 1;
+  }
+  const parts = connected(wall, width, height), deep = depths(parts.areas, width, height), deepest = new Int32Array(parts.count), paper = new Uint8Array(parts.count);
+  for (let i = 0; i < count; i++) { const a = parts.areas[i]; if (deep[i] > deepest[a]) deepest[a] = deep[i]; paper[a] = 1 - wall[i]; }
+  const all = [...deepest.keys()].filter((a) => paper[a]).sort((a, b) => deepest[b] - deepest[a] || a - b);
+  const kept = all.filter((a) => deepest[a] / 3 >= INK.narrow).slice(0, INK.most), name = new Int32Array(parts.count).fill(-1);
+  if (!kept.length) throw new Error("No areas between the lines");
+  kept.forEach((a, n) => { name[a] = n; });
+  // They grow over the paper and then below the lines until they meet.
+  const areas = new Int32Array(count).fill(-1), queue = new Int32Array(count);
+  let end = 0;
+  for (let i = 0; i < count; i++) if (name[parts.areas[i]] >= 0) { areas[i] = name[parts.areas[i]]; queue[end++] = i; }
+  for (const over of [false, true]) {
+    for (let at = 0; at < end; at++) {
+      const i = queue[at], x = i % width;
+      for (const j of [x ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
+        if (j < 0 || j >= count || areas[j] >= 0 || (!over && ink[j])) continue;
+        areas[j] = areas[i];
+        queue[end++] = j;
+        // A strip or speck of paper on the other side of a line belongs to one area as a whole.
+        if (over && !ink[j]) for (let k = end - 1; k < end; k++) {
+          const p = queue[k], u = p % width;
+          for (const q of [u ? p - 1 : -1, u < width - 1 ? p + 1 : -1, p - width, p + width]) if (q >= 0 && q < count && areas[q] < 0 && !ink[q]) { areas[q] = areas[i]; queue[end++] = q; }
+        }
+      }
+    }
+  }
+  const steps = (line) => line.flatMap(([x, y], i) => (i ? [x - line[i - 1][0], y - line[i - 1][1]] : [x, y]));
+  const lines = outlines(areas, width, height, 0.8).map((l) => ({ ...l, line: firm(l.line) })), around = rings(lines, kept.length), labels = places(areas, kept.length, width, height);
+  const edges = outlines(ink, width, height, 0.8).map((l) => ({ ...l, line: firm(l.line) }));
+  const drawn = rings(edges, 2)[1].map((ring) => ring.flatMap((n, i) => { const line = n < 0 ? [...edges[~n].line].reverse() : edges[n].line; return i ? line.slice(1) : line; }))
+    .filter((ring) => ring.length > 3);
+  const shown = 2 * Math.min(1000 / width, 666 / height) / UNITS, sizes = new Int32Array(kept.length);
+  for (const a of areas) sizes[a]++;
+  const w = width >> 2, h = height >> 2, small = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let sum = 0;
+    for (let v = 0; v < 4; v++) for (let u = 0; u < 4; u++) sum += Math.max(0, Math.min(1, (light[(4 * y + v) * width + 4 * x + u] - 0.15) / 0.7));
+    small.fill(sum / 16 * 255, (y * w + x) * 4, (y * w + x) * 4 + 3);
+  }
+  return {
+    drawing: { format: 1, level: 0, width: width * UNITS, height: height * UNITS, palette: ["#ffffff"], lines: lines.map(({ line }) => steps(line)), areas: around.map((r, a) => [0, r, labels[a]]), ink: drawn.map(steps) },
+    facts: { areas: kept.length, tiny: labels.filter((l) => l[2] * shown < 10).length / kept.length, largest: Math.max(...sizes) / count },
+    small: { data: small, width: w, height: h },
+  };
+}

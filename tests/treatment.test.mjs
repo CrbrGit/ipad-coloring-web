@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { inflateSync } from "node:zlib";
-import { miniature, Treatment, UNITS } from "../site/js/treatment.js";
-import { check, photo } from "./drawings.mjs";
+import { checkedDrawing, Game } from "../site/js/game.js";
+import { isLineDrawing, lineDrawing, miniature, Treatment, UNITS } from "../site/js/treatment.js";
+import { check, page, photo } from "./drawings.mjs";
 
 for (const [name, picture] of [["landscape", photo()], ["upright", photo(480, 1024)], ["odd size", photo(333, 251)], ["very noisy", photo(640, 480, 120)]]) {
   test(`${name}: complete at every level, and more to do at higher ones`, () => {
@@ -49,4 +50,29 @@ test("the drawings that are part of the app are complete", () => {
       assert.equal(drawing.areas.length, areas[level - 1]);
     }
   }
+});
+
+test("a line drawing is recognised, a photo is not", () => {
+  assert.ok(isLineDrawing(page()));
+  assert.ok(!isLineDrawing(photo()));
+  assert.ok(!isLineDrawing(photo(640, 480, 0)));
+});
+test("a line drawing: closed areas, small gaps closed, its lines kept", () => {
+  const { drawing, facts, small } = lineDrawing(page());
+  check(drawing);
+  // Wall, roof, two halves of the window, door, sun, seven boards of the fence, and the rest.
+  assert.equal(facts.areas, 14);
+  assert.equal(drawing.areas.length, 14);
+  assert.ok(checkedDrawing(drawing));
+  assert.ok(drawing.ink.length >= 14);
+  // Corners stay corners: next to a sharp turn the parts are short, since the curve cuts them off up to their middle.
+  for (const line of drawing.ink) for (let i = 4; i < line.length; i += 2) {
+    const [a, b, c, d] = line.slice(i - 2, i + 2);
+    if (i > 4 && Math.abs(Math.atan2(a * d - b * c, a * c + b * d)) > 0.35) assert.ok(Math.min(Math.hypot(a, b), Math.hypot(c, d)) <= 26 && Math.max(Math.hypot(a, b), Math.hypot(c, d)) <= 26, `${[a, b, c, d]}`);
+  }
+  assert.deepEqual([small.width, small.height], [400, 300]);
+  assert.throws(() => Game.create({ picture: "x", drawing, mode: "numbers" }));
+  const game = Game.create({ picture: "x", drawing, mode: "free" });
+  assert.ok(game.paint(3, "#ff0000"));
+  assert.throws(() => lineDrawing({ data: new Uint8Array(400 * 300 * 4), width: 400, height: 300 }));
 });

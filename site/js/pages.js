@@ -15,13 +15,16 @@ import { button, choices, confirmed, el, icon, iconButton, inform, sheet, shareF
 
 const CATEGORIES = [["all", k("All"), "grid"], ["nature", k("Nature"), "nature"], ["animals", k("Animals"), "animals"], ["cities", k("Cities"), "cities"],
   ["art", k("Art"), "art"], ["space", k("Space"), "space"], ["food", k("Food"), "food"]];
+/** All line drawings, whatever their folder. */
+const LINES = "*lines";
 let category = "all", unfinishedOnly = false;
 
 /** The six categories and, after them, folders of the library with other names. */
 function categories() {
   const names = new Set(CATEGORIES.map(([id]) => id)), used = new Set(catalog.map((p) => p.category));
   const more = [...used].filter((name) => name && !names.has(name)).sort((a, b) => a.localeCompare(b, language)).map((name) => [name, name, "folder"]);
-  return [...CATEGORIES.map(([id, name, symbol]) => [id, t(name), symbol]), ...more, ...used.has("") ? [["", t("Other"), "folder"]] : []];
+  const lines = catalog.some((p) => p.lines) ? [[LINES, t("Line Drawings"), "pencil"]] : [];
+  return [...CATEGORIES.map(([id, name, symbol]) => [id, t(name), symbol]), ...lines, ...more, ...used.has("") ? [["", t("Other"), "folder"]] : []];
 }
 
 const STEP = 60, shown = new Map();
@@ -66,7 +69,7 @@ export async function drawingsPage({ choose, resume }) {
   if (!chips.some(([id]) => id === category)) category = "all";
   const list = el("div", { class: "page" });
   const fill = () => {
-    const wanted = catalog.filter((p) => (category === "all" || p.category === category) && !(unfinishedOnly && done.has(p.id)));
+    const wanted = catalog.filter((p) => (category === "all" || (category === LINES ? p.lines : p.category === category)) && !(unfinishedOnly && done.has(p.id)));
     list.replaceChildren(...wanted.length ? growingGrid(`${category}/${unfinishedOnly}`, wanted, (p) => card(p.id, title(p.id), photos, {
       src: progress.has(p.id) ? soFar(progress.get(p.id)) : "", progress: progress.get(p.id)?.progress, done: done.has(p.id), away: catalog.length > KEEP_ALL && !stored.has(p.id), onclick: () => choose(p.id), "data-picture": p.id,
     })) : [el("p", { class: "note" }, t("You have finished all of these."))]);

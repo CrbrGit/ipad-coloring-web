@@ -127,7 +127,7 @@ function page(game, shapes, small, resolve) {
     const mixed = el("label", { class: "pot mix", role: "radio" }, icon("wheel"), wheel);
     mixed.style.setProperty("--colour", "#ff6a3d");
     const row = (colours) => colours.map((c) => pot(c, c, { onclick: () => pick(c), "aria-label": c, "data-colour": c }));
-    palette.append(mixed, ...row(COLOURS), el("i", { class: "gap" }), ...row(own.filter((c) => !COLOURS.includes(c))));
+    palette.append(mixed, ...row(COLOURS), ...shapes.ink ? [] : [el("i", { class: "gap" }), ...row(own.filter((c) => !COLOURS.includes(c)))]);
   } else palette.append(...game.drawing.palette.map((c, n) => pot(n, c, { onclick: () => pick(n), "data-number": String(n) }, el("span", {}, String(n + 1)))));
 
   // The buttons above
@@ -148,7 +148,8 @@ function page(game, shapes, small, resolve) {
   const surface = el("canvas", { class: "sheet-canvas", role: "img" });
   const bar = el("div", { class: "bar" }, el("div", {}, iconButton("back", t("Back to Drawings"), leave, { id: "back" }), progress, time), el("div", {},
     ...game.free ? [undo, redo, finish] : [iconButton("find", t("Find an Area"), () => { const area = game.hint(number); if (area !== null) { closeMenu(); sheet.show(area); save(); } }, { id: "hint" })],
-    showPicture,
+    // A line drawing has no colours to show.
+    shapes.ink ? null : showPicture,
     iconButton("sliders", t("Options"), () => openMenu(
       toggle(t("Sounds"), null, settings.sounds, (sounds) => { change({ sounds }); prepareSounds(); }, { id: "table-sounds" }),
       toggle(t("Show Timer"), null, settings.showTimer, (showTimer) => { change({ showTimer }); time.hidden = !showTimer; }, { id: "show-timer" }),

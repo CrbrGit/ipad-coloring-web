@@ -1,9 +1,15 @@
-// Makes drawings of an own picture beside the page: receives its pixels, answers with the three packed drawings and a small picture.
+// Makes drawings of an own picture beside the page: receives its pixels, answers with the packed drawings by level and a small picture.
+// With `lines` it is a line drawing, which gives only one, level 0.
 import { pack } from "./drawing.js";
-import { miniature, Treatment } from "./treatment.js";
+import { lineDrawing, miniature, Treatment } from "./treatment.js";
 
 onmessage = async ({ data: picture }) => {
   try {
+    if (picture.lines) {
+      const { drawing, small } = lineDrawing(picture);
+      postMessage({ drawings: { 0: (await pack(drawing)).buffer }, small });
+      return;
+    }
     const treatment = new Treatment(picture), drawings = {};
     let small;
     for (const level of [3, 2, 1]) {

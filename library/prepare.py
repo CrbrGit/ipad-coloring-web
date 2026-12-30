@@ -6,6 +6,7 @@
 
 INPUT/Animals/Red fox.jpg becomes a drawing titled "Red fox" in the category Animals. A file "Red fox.json" next to it may
 add a title per language, author, source and licence. INPUT is only read. OUTPUT is written completely by this program.
+Line drawings, such as pages of a colouring book, are recognised and keep their lines; they are for free colouring only.
 Pictures that make a confusing drawing are left out; "coloring": true in the .json file brings one in anyway.
 """
 import hashlib
@@ -27,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 EDITION = int(re.search(r"EDITION = (\d+);", pathlib.Path(__file__).with_name("treatment.js").read_text())[1])
 # The size treatment.js works at.
 LARGEST = 1024
+LARGEST_LINES = 2048
 LEVELS = (1, 2, 3)
 SMALLEST = 800
 MOST_PIXELS = 150_000_000
@@ -78,6 +80,14 @@ def details(path):
 
 def suits(facts):
     """Why the drawing would be no pleasure, or nothing."""
+    if "0" in facts:
+        # Lines so open that nearly everything is one area, or hardly any area a finger can hit.
+        lines = facts["0"]
+        if lines["areas"] < 12 or lines["largest"] > 0.93:
+            return f"hardly anything to colour in ({lines['areas']} areas)"
+        if lines["tiny"] > 0.65:
+            return f"too many tiny areas ({lines['tiny']:.0%}, at most 65%)"
+        return ""
     middle = facts["judged"]
     # How far the colours are from the photo's, and how many crumbs had to be joined. Strong colours make up for some of it.
     mess = middle["error"] + 2.2 * math.log(middle["pieces"] / 300) - max(0, middle["spread"] - 25) * 0.08
@@ -96,8 +106,8 @@ def suits(facts):
 # Converting, in a process of its own: a broken or huge picture can then never stop the watching.
 
 def convert(source, folder):
-    """Writes the drawings 1.bin, 2.bin, 3.bin and thumb.jpg into `folder` and prints what treat.mjs found."""
-    from PIL import Image, ImageCms, ImageOps
+    """Writes the drawings 1.bin, 2.bin, 3.bin, or 0.bin for a line drawing, and thumb.jpg into `folder` and prints what treat.mjs found."""
+    from PIL import Image
 
     Image.MAX_IMAGE_PIXELS = MOST_PIXELS
     if source.suffix.lower() in HEIF:
@@ -108,6 +118,18 @@ def convert(source, folder):
     else:
         source_bytes = source.read_bytes()
     image = Image.open(io.BytesIO(source_bytes))
+    image, found = treated(image, folder, LARGEST)
+    if found.get("lines"):
+        image, found = treated(Image.open(io.BytesIO(source_bytes)), folder, LARGEST_LINES)
+    small = Image.frombytes("RGB", tuple(found["small"]), (folder / "small.rgb").read_bytes())
+    small.save(folder / "thumb.jpg", "JPEG", quality=72, optimize=True, progressive=True)
+    print(json.dumps({"width": image.width, "height": image.height, "facts": found["facts"]}))
+
+
+def treated(image, folder, largest):
+    """Gives the picture as large as wanted, and what treat.mjs found."""
+    from PIL import Image, ImageCms, ImageOps
+
     if image.width * image.height > MOST_PIXELS:
         raise ValueError("too many pixels")
     if max(image.size) < SMALLEST:
@@ -116,7 +138,7 @@ def convert(source, folder):
         raise ValueError(f"too narrow, {image.width} x {image.height}")
     profile = image.info.get("icc_profile")
     if image.format == "JPEG":
-        image.draft("RGB", (LARGEST, LARGEST))
+        image.draft("RGB", (largest, largest))
     image = ImageOps.exif_transpose(image)
     if profile and image.mode == "RGB":
         try:
@@ -127,15 +149,17 @@ def convert(source, folder):
         image = image.convert("RGBA")
         image = Image.alpha_composite(Image.new("RGBA", image.size, "white"), image)
     image = image.convert("RGB")
-    image.thumbnail((LARGEST, LARGEST), Image.Resampling.LANCZOS)
+    if largest == LARGEST_LINES:
+        # Smaller ones are enlarged, which makes their lines smooth.
+        scale = largest / max(image.size)
+        image = image.resize((round(image.width * scale), round(image.height * scale)), Image.Resampling.LANCZOS)
+    else:
+        image.thumbnail((largest, largest), Image.Resampling.LANCZOS)
     program = pathlib.Path(__file__).with_name("treat.mjs")
-    run = subprocess.run(["node", str(program), str(image.width), str(image.height), str(folder)], input=image.tobytes(), capture_output=True)
+    run = subprocess.run(["node", str(program), str(image.width), str(image.height), str(folder), "lines" if largest == LARGEST_LINES else ""], input=image.tobytes(), capture_output=True)
     if run.returncode:
         raise ValueError((run.stderr.decode(errors="replace").strip().splitlines() or ["the treatment stopped"])[-1])
-    found = json.loads(run.stdout)
-    small = Image.frombytes("RGB", tuple(found["small"]), (folder / "small.rgb").read_bytes())
-    small.save(folder / "thumb.jpg", "JPEG", quality=72, optimize=True, progressive=True)
-    print(json.dumps({"width": image.width, "height": image.height, "facts": found["facts"]}))
+    return image, json.loads(run.stdout)
 
 
 def converted(source, folder):
@@ -229,8 +253,8 @@ class Library:
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             return None, str(error)
 
-    def parts(self, key):
-        return [self.target / "drawings" / f"{key}-{level}.bin" for level in LEVELS] + [self.target / "thumbs" / f"{key}.jpg"]
+    def parts(self, key, lines):
+        return [self.target / "drawings" / f"{key}-{level}.bin" for level in ((0,) if lines else LEVELS)] + [self.target / "thumbs" / f"{key}.jpg"]
 
     def add(self, path, size, wanted):
         if size > MOST_BYTES:
@@ -239,7 +263,7 @@ class Library:
             digest = hashlib.file_digest(file, "sha256").hexdigest()
         # Named after its content: moving or renaming a picture does not disturb a drawing in progress.
         key = f"p-{digest[:16]}"
-        if key in self.state["pictures"] and all(part.exists() for part in self.parts(key)):
+        if key in self.state["pictures"] and all(part.exists() for part in self.parts(key, self.state["pictures"][key].get("lines"))):
             return key
         if not wanted and key in self.state["unsuitable"]:
             raise ValueError(self.state["unsuitable"][key])
@@ -250,11 +274,13 @@ class Library:
             if reason:
                 self.state["unsuitable"][key] = reason
                 raise ValueError(reason)
-            contents = [(folder / name).read_bytes() for name in [f"{level}.bin" for level in LEVELS] + ["thumb.jpg"]]
-        for part, content in zip(self.parts(key), contents):
+            lines = "0" in found["facts"]
+            levels = (0,) if lines else LEVELS
+            contents = [(folder / name).read_bytes() for name in [f"{level}.bin" for level in levels] + ["thumb.jpg"]]
+        for part, content in zip(self.parts(key, lines), contents):
             self.write(part, content)
-        self.state["pictures"][key] = {"width": found["width"], "height": found["height"], "areas": [found["facts"][str(level)]["areas"] for level in LEVELS],
-                                       "version": hashlib.sha256(b"".join(contents)).hexdigest()[:10], "added": self.now}
+        self.state["pictures"][key] = {"width": found["width"], "height": found["height"], "areas": [found["facts"][str(level)]["areas"] for level in levels],
+                                       "version": hashlib.sha256(b"".join(contents)).hexdigest()[:10], "added": self.now} | ({"lines": True} if lines else {})
         return key
 
     def publish(self, found):

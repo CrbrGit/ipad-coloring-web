@@ -44,6 +44,7 @@ With Apache nothing else is needed. If the result should lie elsewhere, use for 
 
       {"title": {"en": "Red fox", "fr": "Renard roux"}, "author": "Name", "source": "https://…", "license": "CC0"}
 
+- Pages of colouring books, black lines on white, are recognised. They keep their lines, are for free colouring, and also appear under "Line Drawings".
 - Pictures that make a confusing drawing are left out: foliage, moss, crowds, fog. `docker compose logs` says why. To have one anyway, add `"coloring": true` to its `.json` file.
 
 **Whoever can open the app's address can also see these pictures.**

@@ -1,5 +1,5 @@
 // The page on the screen: drawing it, moving and zooming it, finding what was tapped. Knows nothing about storage or menus.
-import { LINE, paint, rendered } from "./drawing.js";
+import { LINE, outline, paint, rendered } from "./drawing.js";
 
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
 const WHOLE = 2048, TAP = 9, HOLD = 480, SPREAD = 300;
@@ -144,6 +144,15 @@ export class Sheet {
   area(ctx, index, scale) {
     const area = this.shapes.areas[index];
     paint(ctx, area, this.game.colours[index] ?? "#fff", 0.8 / scale);
+    if (this.shapes.ink) {
+      // The ink of this part again, since the colour also covered half of the lines around the area.
+      const { left, top, right, bottom } = area.box, edge = 2 / scale;
+      ctx.save();
+      ctx.beginPath(); ctx.rect(left - edge, top - edge, right - left + 2 * edge, bottom - top + 2 * edge); ctx.clip();
+      outline(ctx, this.shapes);
+      ctx.restore();
+      return;
+    }
     ctx.strokeStyle = LINE;
     ctx.lineWidth = this.lineWidth(scale);
     ctx.stroke(area.path);
@@ -188,6 +197,8 @@ export class Sheet {
         ctx.save();
         ctx.setTransform(v.zoom * r, 0, 0, v.zoom * r, v.x * r, v.y * r);
         ctx.clip(shapes.areas[part.index].path);
+        // Colour in motion must not hide the ink.
+        if (shapes.ink) ctx.globalCompositeOperation = "multiply";
         ctx.fillStyle = part.colour;
         ctx.beginPath(); ctx.arc(part.x, part.y, part.far * (1 - (1 - clamp(t, 0, 1)) ** 2) + 0.01, 0, 7); ctx.fill();
         ctx.restore();
@@ -229,13 +240,8 @@ export class Sheet {
       if (colourOf(i)) paint(ctx, area, colourOf(i), (this.done ? 1.4 : 0.8) / scale);
       else if (area.colour === marked) { ctx.fillStyle = mark; ctx.fill(area.path); }
     }
-    // The finished picture has no outlines any more.
-    if (!this.done) {
-      ctx.strokeStyle = LINE;
-      ctx.lineWidth = this.lineWidth(scale);
-      ctx.lineJoin = "round";
-      ctx.stroke(shapes.lines);
-    }
+    // The finished picture has no outlines any more, but ink stays.
+    if (!this.done || shapes.ink) outline(ctx, shapes, this.lineWidth(scale));
     if (!game.free && !this.done) {
       ctx.setTransform(r, 0, 0, r, 0, 0);
       ctx.textAlign = "center";
@@ -277,9 +283,8 @@ export class Sheet {
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, this.shapes.width, this.shapes.height);
-    ctx.strokeStyle = LINE;
-    ctx.lineWidth = 1.2 / scale;
-    ctx.stroke(this.shapes.lines);
+    outline(ctx, this.shapes, 1.2 / scale);
+    if (this.shapes.ink) ctx.globalCompositeOperation = "multiply";
     this.replaying = true;
     this.fly(this.fitted(), 700);
     const start = performance.now() + 500;
@@ -290,6 +295,7 @@ export class Sheet {
       for (; next < until; next++) paint(ctx, this.shapes.areas[steps[next][0]], steps[next][1], 1.4 / scale);
       this.changed();
     }
+    ctx.globalCompositeOperation = "source-over";
     this.replaying = false;
     this.redraw();
   }
@@ -305,11 +311,11 @@ export class Sheet {
 export function replayOn(canvas, shapes, history, milliseconds) {
   const scale = canvas.width / shapes.width, ctx = canvas.getContext("2d"), start = performance.now();
   ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
   ctx.fillStyle = "#fff";
   ctx.fillRect(0, 0, shapes.width, shapes.height);
-  ctx.strokeStyle = LINE;
-  ctx.lineWidth = 1.2 / scale;
-  ctx.stroke(shapes.lines);
+  outline(ctx, shapes, 1.2 / scale);
+  if (shapes.ink) ctx.globalCompositeOperation = "multiply";
   let next = 0;
   const frame = () => {
     if (!canvas.isConnected) return;

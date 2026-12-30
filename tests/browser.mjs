@@ -39,9 +39,10 @@ async function serve(library = () => undefined) {
   return { url: `http://127.0.0.1:${server.address().port}/coloriage/`, changed, asked, state, stop: () => new Promise((r) => { server.close(r); server.closeAllConnections(); }) };
 }
 
-export async function visit(t, { language = "en-GB", query = "", size = { width: 1112, height: 834 }, dark = false, library } = {}) {
+/** `scale: 1` saves half a gigabyte of memory, for long tests that are not about looks. */
+export async function visit(t, { language = "en-GB", query = "", size = { width: 1112, height: 834 }, dark = false, library, scale = 2 } = {}) {
   const server = await serve(library);
-  const context = await browser.newContext({ viewport: size, deviceScaleFactor: 2, hasTouch: true, locale: language, colorScheme: dark ? "dark" : "light", acceptDownloads: true });
+  const context = await browser.newContext({ viewport: size, deviceScaleFactor: scale, hasTouch: true, locale: language, colorScheme: dark ? "dark" : "light", acceptDownloads: true });
   const page = await context.newPage(), problems = [], elsewhere = [];
   page.setDefaultTimeout(20_000);
   page.on("pageerror", (e) => problems.push(String(e)));

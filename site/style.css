@@ -67,7 +67,7 @@ dialog { border: 0; color: var(--text); background: var(--back); border-radius: 
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 .sheet { width: min(680px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; } .sheet[open] { display: grid; gap: 18px; } .sheet.small { width: min(420px, calc(100vw - 32px)); text-align: center; }
 .sheet header { display: grid; grid-template-columns: 46px 1fr 46px; align-items: center; text-align: center; } .sheet header h2 { grid-column: 2; } .sheet header .icon:last-child:not(:first-child) { grid-column: 3; }
-.sheet footer button { flex: 1; max-width: 320px; }
+.sheet[open] { align-content: start; } .sheet footer button { flex: 1; max-width: 320px; }
 .preview, .crop canvas { display: block; margin: auto; max-width: 100%; border-radius: 10px; box-shadow: 0 4px 16px rgb(0 0 0 / .3); } .crop canvas { touch-action: none; cursor: grab; }
 .sheet .note { text-align: center; }
 .best { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--soft); font-size: .9rem; } .best svg { color: #e08600; fill: currentColor; width: 1.2em; height: 1.2em; }

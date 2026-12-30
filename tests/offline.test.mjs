@@ -8,7 +8,7 @@ const catalog = JSON.parse(readFileSync(`${site}data/catalog.json`)), [first, ot
 const ready = async (page) => { await page.click("#tab-settings"); await page.waitForSelector('#offline-status[data-ready="true"]', { timeout: 60_000 }); };
 
 test("everything works with the server switched off, in French", async (t) => {
-  const { page, server, shot } = await visit(t, { language: "fr-FR" });
+  const { page, server, shot } = await visit(t, { language: "fr-FR", scale: 1 });
   await ready(page);
   await shot("settings-fr");
   await page.click("#tab-drawings");

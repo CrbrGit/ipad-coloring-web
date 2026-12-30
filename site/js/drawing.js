@@ -15,13 +15,13 @@ export const unpack = async (bytes) => checkedDrawing(JSON.parse(new TextDecoder
 /** What a canvas needs to draw it: for each area a path, its box and its numbers' places, and a path with all lines. */
 export class Shapes {
   constructor(drawing) {
-    const { width, height, palette, lines, areas } = drawing;
+    const { width, height, palette, lines, areas, ink } = drawing;
     Object.assign(this, { width, height, palette });
-    const points = lines.map((line) => {
+    const unfolded = (line) => {
       const result = [line.slice(0, 2)];
       for (let i = 2; i < line.length; i += 2) result.push([result.at(-1)[0] + line[i], result.at(-1)[1] + line[i + 1]]);
       return result;
-    });
+    }, points = lines.map(unfolded);
     const backwards = points.map((p) => [...p].reverse());
     // Curves through the middles between the points. Backwards the same points give the same curve, so neighbours fit exactly.
     const trace = (path, p) => {
@@ -30,6 +30,9 @@ export class Shapes {
     };
     this.lines = new Path2D();
     for (const p of points) { this.lines.moveTo(...p[0]); trace(this.lines, p); }
+    /** The black of a line drawing, which has no other outlines; null for others. */
+    this.ink = ink ? new Path2D() : null;
+    for (const line of ink ?? []) { const p = unfolded(line); this.ink.moveTo(...p[0]); trace(this.ink, p); this.ink.closePath(); }
     this.areas = areas.map(([colour, rings, labels]) => {
       const path = new Path2D(), box = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
       for (const ring of rings) {
@@ -82,10 +85,18 @@ export function rendered(shapes, colours, largest, lined) {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.scale(scale, scale);
   shapes.areas.forEach((area, i) => { if (colours[i]) paint(ctx, area, colours[i], 1.4 / scale); });
-  if (lined) { ctx.strokeStyle = LINE; ctx.lineWidth = 1.2 / scale; ctx.stroke(shapes.lines); }
+  if (lined || shapes.ink) outline(ctx, shapes, 1.2 / scale);
   return canvas;
 }
 export const LINE = "rgb(60 64 72 / .62)";
+/** The outlines of all areas, or the ink of a line drawing. */
+export function outline(ctx, shapes, width) {
+  if (shapes.ink) { ctx.fillStyle = "#1b1b1f"; ctx.fill(shapes.ink, "evenodd"); return; }
+  ctx.strokeStyle = LINE;
+  ctx.lineWidth = width;
+  ctx.lineJoin = "round";
+  ctx.stroke(shapes.lines);
+}
 
 export async function asJpeg(canvas, quality = 0.9) {
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));

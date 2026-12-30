@@ -17,7 +17,7 @@ const library = (entries) => (name) => {
 const settled = async (page) => { await page.click("#tab-settings"); await page.waitForSelector('#offline-status[data-ready="true"]', { timeout: 80_000 }); };
 
 test("3,000 pictures: small ones and the next drawings on the device, the rest on demand", { timeout: 150_000 }, async (t) => {
-  const { page, server, problems, elsewhere, shot } = await visit(t, { library: library(Array.from({ length: 3000 }, (_, n) => entry(n))) });
+  const { page, server, problems, elsewhere, shot } = await visit(t, { library: library(Array.from({ length: 3000 }, (_, n) => entry(n))), scale: 1 });
   await page.waitForSelector('.chips [data-value="Family"]');
   assert.equal(await page.locator(".grid .card").count(), 60, "only the first cards are created");
   await settled(page);

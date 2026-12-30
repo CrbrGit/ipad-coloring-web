@@ -24,7 +24,7 @@ function read() {
  * Pictures in `stored`, those on this device, are preferred, so that a missing connection does not matter.
  */
 export function dailyPicture(finished, stored = null) {
-  const last = current ?? read(), day = today(), pictures = catalog.map((p) => p.id);
+  const last = current ?? read(), day = today(), pictures = catalog.filter((p) => !p.lines).map((p) => p.id);
   const fill = (choice) => dailyQueue(choice, { pictures, finished, seed: seed(), length: AHEAD });
   const queue = last ? fill(last) : [];
   let next = last;

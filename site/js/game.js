@@ -6,9 +6,11 @@ const isColour = (c) => typeof c === "string" && /^#[0-9a-f]{6}$/.test(c);
 
 /** Checks a drawing from a file, which may be damaged or from anywhere. Returns it, or throws. */
 export function checkedDrawing(d) {
-  need(d?.format === 1 && integer(d.level, 1, 3) && integer(d.width, 100, 8192) && integer(d.height, 100, 8192), "head");
+  need(d?.format === 1 && integer(d.level, d.ink ? 0 : 1, d.ink ? 0 : 3) && integer(d.width, 100, 8192) && integer(d.height, 100, 8192), "head");
   need(Array.isArray(d.palette) && integer(d.palette.length, 1, 255) && d.palette.every(isColour), "palette");
-  need(Array.isArray(d.lines) && d.lines.length < 20_000 && d.lines.every((l) => Array.isArray(l) && l.length >= 4 && l.length % 2 === 0 && l.length < 100_000 && l.every((n) => integer(n, -8192, 8192))), "lines");
+  const isLine = (l) => Array.isArray(l) && l.length >= 4 && l.length % 2 === 0 && l.length < 200_000 && l.every((n) => integer(n, -8192, 8192));
+  need(Array.isArray(d.lines) && d.lines.length < 20_000 && d.lines.every(isLine), "lines");
+  need(d.ink === undefined || (Array.isArray(d.ink) && d.ink.length < 50_000 && d.ink.every(isLine)), "ink");
   need(Array.isArray(d.areas) && integer(d.areas.length, 1, 5000), "areas");
   for (const area of d.areas) {
     need(Array.isArray(area) && integer(area[0], 0, d.palette.length - 1), "colour");
@@ -24,7 +26,7 @@ export class Game {
 
   /** Continues from what `toJSON` gave. Throws when that is not usable. */
   constructor({ version, picture, drawing, mode, steps, hints, seconds }) {
-    need(version === 1 && typeof picture === "string" && picture && ["numbers", "free"].includes(mode), "game");
+    need(version === 1 && typeof picture === "string" && picture && ["numbers", "free"].includes(mode) && !(drawing?.ink && mode !== "free"), "game");
     need(integer(hints, 0, 1e6) && Number.isFinite(seconds) && seconds >= 0 && Array.isArray(steps) && steps.length < 200_000, "progress");
     Object.assign(this, { picture, drawing: checkedDrawing(drawing), mode, hints, seconds, steps: [], undone: [] });
     this.colours = drawing.areas.map(() => null);

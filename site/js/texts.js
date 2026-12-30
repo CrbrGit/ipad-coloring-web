@@ -78,6 +78,8 @@ const fr = {
   "Install the app first: your drawings are kept separately in Safari.": "Installez d'abord l'app : les dessins faits dans Safari sont conservés à part.",
   "Its drawing in progress and finished drawings are removed too. The original photo is not touched.": "Son dessin en cours et ses dessins terminés sont supprimés aussi. La photo d'origine n'est pas modifiée.",
   "Landscape": "Paysage",
+  "Line drawing": "Dessin au trait",
+  "Line Drawings": "Dessins au trait",
   "Linen": "Lin",
   "Loads when opened": "Se charge à l'ouverture",
   "Magnificent!": "Magnifique !",

@@ -15,6 +15,7 @@ Specification only. Nothing of this is built yet. It should do what the web app 
 |---|---|
 | `Drawing`, `Game` | Port of `game.js`, `Codable`, value types. Reads zlib with `Compression` (raw deflate: skip the 2 byte header and the 4 byte checksum at the end) and checks everything as `checkedDrawing` does. |
 | Treatment of own photos | `treatment.js` unchanged in `JavaScriptCore`, off the main thread, pixels as a typed array. It has no browser dependency; `export` must be removed when bundling. JavaScriptCore inside an app runs without the JIT compiler, so it may take well over ten seconds: measure first. If over 20, port it to Swift and compare with test vectors made by the JavaScript. |
+| Line drawings | `isLineDrawing` and `lineDrawing` of the same file. The ink is one `CGPath`, filled over the areas in both bitmaps. |
 | Day's drawing | `Daily` from `JigsawCore`. |
 | Library | `Library` from the jigsaw app, with three `.bin` files per picture in place of one `.jpg`. Same rules for what is stored. |
 | Data | SwiftData: `SavedGame`, `FinishedDrawing`, `OwnPicture`; drawings and small pictures as external storage. |

@@ -49,7 +49,7 @@ export async function readBackup(file) {
     if (!name(p?.id) || !p.id.startsWith("my-") || !number(p.addedAt)) continue;
     try {
       const drawings = {}, small = thumb(p.thumb);
-      for (const level of [1, 2, 3]) drawings[level] = (await pack(await unpack(fromText(p.drawings[level])))).buffer;
+      for (const level of p.drawings?.[0] ? [0] : [1, 2, 3]) drawings[level] = (await pack(await unpack(fromText(p.drawings[level])))).buffer;
       if (small) photos.push({ id: p.id, addedAt: p.addedAt, thumb: small, drawings });
     } catch { /* Not a drawing. */ }
   }

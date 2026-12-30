@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs all tests, or only the suites named: treatment, rules, play, library, offline, container. Everything runs in Docker, without network.
+# Runs all tests, or only the suites named: treatment, rules, play, lines, library, offline, container. Everything runs in Docker, without network.
 # The browser tests want about 2 GB of memory. Once, with network: scripts/test.sh prepare
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -12,7 +12,7 @@ if [ "${1:-}" = prepare ]; then
   exec docker build -t coloring-library .work/library
 fi
 python3 scripts/stamp.py --check
-[ $# -gt 0 ] || set -- treatment rules container offline library play
+[ $# -gt 0 ] || set -- treatment rules container offline library lines play
 mkdir -p shots
 for suite in "$@"; do
   echo "== $suite"

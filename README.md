@@ -1,6 +1,6 @@
 # Colouring for the web
 
-An iPad colouring app as a web app, usable offline from the Home Screen. It turns photos and paintings into drawings, at three levels of difficulty. Colour by numbers or freely, 58 pictures included, own photos, hints, gallery with a replay of each finished drawing, statistics, backup file. English and French. No ads, no purchases, no tracking.
+An iPad colouring app as a web app, usable offline from the Home Screen. It turns photos and paintings into drawings, at three levels of difficulty. Colour by numbers or freely, also pages of colouring books, 58 pictures included, own photos, hints, gallery with a replay of each finished drawing, statistics, backup file. English and French. No ads, no purchases, no tracking.
 
 No server code, no build step, no libraries, no connection to any other server. A sister of the jigsaw web app, with the same pictures and the same way of publishing.
 

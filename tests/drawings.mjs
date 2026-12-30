@@ -53,3 +53,18 @@ export function check(drawing) {
   assert.equal(Math.round(Math.abs(covered)), drawing.width * drawing.height, "the areas cover the page exactly, without gaps");
   assert.equal(outside, 0, `${outside} numbers outside their area`);
 }
+
+/** A made-up page of a colouring book: a house, a sun and a fence, with a gap of two pixels in one line, on slightly shaded paper. */
+export function page(width = 1600, height = 1200) {
+  const data = new Uint8Array(width * height * 4), black = new Uint8Array(width * height);
+  const line = (x0, y0, x1, y1, r = 3) => { const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0)); for (let i = 0; i <= n; i++) for (let v = -r; v <= r; v++) for (let u = -r; u <= r; u++) if (u * u + v * v <= r * r) { const x = Math.round(x0 + (x1 - x0) * i / n) + u, y = Math.round(y0 + (y1 - y0) * i / n) + v; if (x >= 0 && y >= 0 && x < width && y < height) black[y * width + x] = 1; } };
+  const path = (...p) => { for (let i = 2; i < p.length; i += 2) line(p[i - 2], p[i - 1], p[i], p[i + 1]); };
+  path(400, 1000, 400, 500, 1000, 500, 1000, 1000, 400, 1000); path(400, 500, 700, 250, 1000, 500);
+  path(480, 600, 640, 600, 640, 760, 480, 760, 480, 600); path(560, 600, 560, 760); path(760, 1000, 760, 700, 900, 700, 900, 1000);
+  for (let i = 0; i < 48; i++) line(1300 + 120 * Math.cos(i * Math.PI / 24), 250 + 120 * Math.sin(i * Math.PI / 24), 1300 + 120 * Math.cos((i + 1) * Math.PI / 24), 250 + 120 * Math.sin((i + 1) * Math.PI / 24));
+  for (let x = 1060; x < 1560; x += 80) path(x, 1000, x, 800, x + 50, 800, x + 50, 1000, x, 1000);
+  // The gap, in the wall of the house.
+  for (let y = 880; y < 882; y++) for (let x = 990; x < 1010; x++) black[y * width + x] = 0;
+  for (let i = 0; i < black.length; i++) { const paper = 250 - 60 * (i % width) / width; data.set(black[i] ? [30, 30, 34] : [paper, paper - 2, paper - 6], i * 4); }
+  return { data, width, height };
+}

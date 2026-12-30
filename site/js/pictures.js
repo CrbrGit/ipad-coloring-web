@@ -27,7 +27,7 @@ function checked(content) {
   if (content?.format !== 1 || !Array.isArray(content.pictures)) throw new Error("No picture list");
   return content.pictures.filter((p) => /^p-[0-9a-f]{16}$/.test(p?.id) && /^[0-9a-f]{10}$/.test(p.version)).map((p) => ({
     id: p.id, version: p.version, category: short(p.category, 40) ?? "", title: { en: short(p.title?.en, 120), fr: short(p.title?.fr, 120) },
-    author: short(p.author, 300), source: short(p.source, 300), license: short(p.license, 300), areas: Array.isArray(p.areas) ? p.areas.slice(0, 3).map(Number) : [], ...p.gone === true ? { gone: true } : {},
+    author: short(p.author, 300), source: short(p.source, 300), license: short(p.license, 300), areas: Array.isArray(p.areas) ? p.areas.slice(0, 3).map(Number) : [], ...p.lines === true ? { lines: true } : {}, ...p.gone === true ? { gone: true } : {},
   }));
 }
 
@@ -54,8 +54,10 @@ export const isOwn = (id) => id.startsWith("my-");
 export const exists = (id, photos) => known.has(id) || photos.some((p) => p.id === id);
 export const LEVELS = [1, 2, 3];
 const drawingUrl = ({ id, version, library }, level) => `${library ? "library/" : ""}drawings/${id}-${level}.bin?v=${version}`;
-/** The addresses of a picture's three drawings, from easy to hard. */
-export const drawingUrls = (picture) => LEVELS.map((level) => drawingUrl(picture, level));
+/** A line drawing has only one version. */
+const levelsOf = (picture) => (picture.lines ? [0] : LEVELS);
+/** The addresses of a picture's drawings, from easy to hard. */
+export const drawingUrls = (picture) => levelsOf(picture).map((level) => drawingUrl(picture, level));
 export const thumbUrl = ({ id, version, library }) => (library ? `library/thumbs/${id}.jpg?v=${version}` : `thumbs/${id}.jpg`);
 export const title = (id) => (isOwn(id) ? t("My picture") : known.get(id)?.title[language] ?? known.get(id)?.title.en ?? t("Picture"));
 export const photoTitle = (photo) => date(photo.addedAt, { dateStyle: "medium" });
@@ -70,12 +72,12 @@ export function forget(key) { URL.revokeObjectURL(urls.get(key)); urls.delete(ke
 /** Address of the small, coloured version. */
 export const thumbnail = (id, photos) => (isOwn(id) ? urlOf(id, photos.find((p) => p.id === id)?.thumb) : known.has(id) ? thumbUrl(known.get(id)) : "");
 
-/** The three drawings of a picture by level, or null when they are neither stored nor reachable. Those fetched for this are stored. */
+/** The drawings of a picture by level, only 0 for a line drawing, or null when they are neither stored nor reachable. Those fetched for this are stored. */
 export async function drawingsOf(id) {
   try {
     if (isOwn(id)) return await opened((await store.photo(id)).drawings);
     const kept = await pictureStore();
-    return await opened(Object.fromEntries(await Promise.all(LEVELS.map(async (level) => {
+    return await opened(Object.fromEntries(await Promise.all(levelsOf(known.get(id)).map(async (level) => {
       const url = drawingUrl(known.get(id), level), found = await kept?.match(url), response = found ?? await fetch(url, { signal: AbortSignal.timeout(15_000) });
       if (!response.ok) throw new Error(`${url}: ${response.status}`);
       if (kept && !found) await kept.put(url, response.clone()).catch(() => {});
@@ -83,12 +85,12 @@ export async function drawingsOf(id) {
     }))));
   } catch (error) { console.warn(error); return null; }
 }
-const opened = async (files) => Object.fromEntries(await Promise.all(LEVELS.map(async (level) => [level, await unpack(files[level])])));
+const opened = async (files) => Object.fromEntries(await Promise.all(Object.entries(files).map(async ([level, file]) => [level, await unpack(file)])));
 
 /** Ids of the pictures whose drawings are on this device. */
 export async function storedPictures() {
   const keys = await (await pictureStore())?.keys() ?? [];
-  return new Set(keys.map(({ url }) => url.match(/\/drawings\/(.+)-3\.bin/)?.[1]));
+  return new Set(keys.map(({ url }) => url.match(/\/drawings\/(.+)-[03]\.bin/)?.[1]));
 }
 
 const RECENT = "coloring-recent";
@@ -104,20 +106,27 @@ export async function decode(file) {
   try { await image.decode(); return image; } catch { return null; } finally { setTimeout(() => URL.revokeObjectURL(url), 10_000); }
 }
 
-/** Makes the three drawings of an own picture, in a process of its own so that the page stays usable. `part` is what to use of it. */
+/** Makes the drawings of an own picture, in a process of its own so that the page stays usable. `part` is what to use of it. */
 export async function ownPicture(image, part, progress = () => {}) {
-  const scale = Math.min(1, 1024 / Math.max(part.width, part.height)), width = Math.round(part.width * scale), height = Math.round(part.height * scale);
-  const canvas = Object.assign(document.createElement("canvas"), { width, height }), ctx = canvas.getContext("2d", { willReadFrequently: true });
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, width, height);
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(image, part.x, part.y, part.width, part.height, 0, 0, width, height);
-  const { data } = ctx.getImageData(0, 0, width, height), worker = new Worker(new URL("treat-worker.js", import.meta.url), { type: "module" });
+  const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d", { willReadFrequently: true });
+  const pixels = (scale) => {
+    const width = Math.round(part.width * scale), height = Math.round(part.height * scale);
+    Object.assign(canvas, { width, height });
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(image, part.x, part.y, part.width, part.height, 0, 0, width, height);
+    return { data: ctx.getImageData(0, 0, width, height).data, width, height };
+  };
+  const { isLineDrawing, LONGEST, LONGEST_LINES } = await import("./treatment.js"), longest = Math.max(part.width, part.height);
+  let picture = pixels(Math.min(1, LONGEST / longest));
+  if (isLineDrawing(picture)) picture = { ...pixels(LONGEST_LINES / longest), lines: true };
+  const worker = new Worker(new URL("treat-worker.js", import.meta.url), { type: "module" });
   try {
     const { drawings, small } = await new Promise((resolve, reject) => {
       worker.onmessage = ({ data: message }) => (message.drawings ? resolve(message) : message.error ? reject(new Error(message.error)) : progress(message.progress));
       worker.onerror = (event) => reject(new Error(event.message ?? "The treatment stopped"));
-      worker.postMessage({ data, width, height }, [data.buffer]);
+      worker.postMessage(picture, [picture.data.buffer]);
     });
     Object.assign(canvas, { width: small.width, height: small.height });
     ctx.putImageData(new ImageData(small.data, small.width, small.height), 0, 0);
