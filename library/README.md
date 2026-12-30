@@ -75,7 +75,7 @@ What the player did is stored on the iPad for one address. Create a backup in th
 | `User 1000 may not write to /output` | Owner of the result folder, see step 3 |
 | `the input folder is empty; nothing is removed` | Wrong path, or the disk is not mounted |
 | `left out …: too small` or `too narrow` | See the limits above |
-| `left out …: too much fine detail`, `hardly anything to colour in` or `almost the same colour` | It would be no pleasure; see `"coloring": true` above |
+| `left out …: too much fine detail`, `too many tiny areas`, `hardly anything to colour in` or `almost the same colour` | It would be no pleasure; see `"coloring": true` above |
 | `left out …: stopped with -9, perhaps out of memory` | Picture too large for `mem_limit`; raise it or shrink the picture |
 | A picture that was left out is not tried again | It is, as soon as the file changes |
 | New pictures do not appear in the app | Look at `catalog.json` as in step 5; then close and open the app |

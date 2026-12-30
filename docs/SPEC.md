@@ -16,10 +16,12 @@ Input: at most 1024 pixels on the longest side, sRGB. The same pixels always giv
 | Level | Colours, at most | Areas, at most | Narrowest area, pixels | Typical areas |
 |---|---|---|---|---|
 | 1 Easy | 48 | 170 | 13 | 150 |
-| 2 Medium | 95 | 480 | 8 | 430 |
-| 3 Hard | 150 | 1100 | 5.6 | 950 |
+| 2 Medium | 95 | 400 | 11 | 290 |
+| 3 Hard | 150 | 750 | 9 | 500 |
 
-The server leaves out pictures that make a poor drawing, judged by an extra drawing with only 20 colours (level 0, never published): too much fine detail, fewer than 30 areas, or almost one colour (`suits` in `library/prepare.py`). Own photos are never refused.
+Upright and square pictures are shown smaller on an iPad held sideways; there the narrowest area is larger, by the square root of how much.
+
+The server leaves out pictures that make a poor drawing, judged by an extra drawing with only 20 colours (level 0, never published): too much fine detail, fewer than 30 areas, almost one colour, or more than a quarter of the areas at level 3 less than 10 points wide on an iPad (`suits` in `library/prepare.py`). Own photos are never refused.
 
 ## Drawing file
 

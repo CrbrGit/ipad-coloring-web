@@ -6,7 +6,7 @@
 export const LONGEST = 1024;
 export const UNITS = 4;
 /** Raise when drawings come out differently: the container then makes all of its own again. */
-export const EDITION = 2;
+export const EDITION = 3;
 /** Smoothing of the photo, each step after the one before. */
 const SIGMAS = [7, 13, 18];
 /**
@@ -17,8 +17,8 @@ const SIGMAS = [7, 13, 18];
 export const LEVELS = {
   0: { colours: 20, apart: 7, areas: 190, radius: 6, similar: 40, even: 2, round: 3, steps: 3, soft: 2.4 },
   1: { colours: 48, apart: 4, areas: 170, radius: 6.5, similar: 14, even: 2, round: 3, steps: 3, soft: 2.6 },
-  2: { colours: 95, apart: 3, areas: 480, radius: 4, similar: 8, even: 1, round: 2, steps: 3, soft: 2 },
-  3: { colours: 150, apart: 2.2, areas: 1100, radius: 2.8, similar: 4, even: 1, round: 2, steps: 2, soft: 1.6 },
+  2: { colours: 95, apart: 3, areas: 400, radius: 5.5, similar: 8, even: 1, round: 2, steps: 3, soft: 2 },
+  3: { colours: 150, apart: 2.2, areas: 750, radius: 4.5, similar: 4, even: 1, round: 2, steps: 2, soft: 1.6 },
 };
 
 /** Numbers that look random but are always the same (mulberry32). */
@@ -406,7 +406,10 @@ export class Treatment {
 
   /** Gives { drawing, flat, facts }: the drawing, its colour number per pixel, and what `suits` judges. */
   draw(level) {
-    const { colours, apart: different, areas: most, radius, similar, even, round, steps, soft } = LEVELS[level], { width, height } = this, count = width * height;
+    const { colours, apart: different, areas: most, radius: narrowest, similar, even, round, steps, soft } = LEVELS[level], { width, height } = this, count = width * height;
+    // Points per pixel when the whole page is shown on an iPad held sideways, about 1000 x 666 points. Upright pictures are shown
+    // smaller, so their smallest areas have to be larger; only by half, because the iPad can be turned.
+    const shown = Math.min(1000 / width, 666 / height), radius = level > 0 ? narrowest * Math.sqrt(Math.max(1, 1 / shown)) : narrowest;
     const lab = this.even(even), next = random(7 + level);
     // Strong colours are picked more often: the small red bird matters more than its share of the picture.
     const points = [], weights = [];
@@ -445,7 +448,7 @@ export class Treatment {
     for (const c of flat) sizes[c]++;
     const order = sorted(used.map((c) => final[c])).map((i) => used[i]), number = new Map(order.map((c, i) => [c, i]));
     for (let i = 0; i < count; i++) flat[i] = number.get(flat[i]);
-    const shown = order.map((c) => toHex(final[c]));
+    const hues = order.map((c) => toHex(final[c]));
 
     const lines = outlines(areas, width, height, soft), around = rings(lines, total), labels = places(areas, total, width, height), colourOf = new Int32Array(total);
     for (let i = 0; i < count; i++) colourOf[areas[i]] = flat[i];
@@ -453,9 +456,11 @@ export class Treatment {
     for (let i = 0; i < count; i += 3) error += Math.sqrt(apart([this.lab[0][i], this.lab[1][i], this.lab[2][i]], plain[order[flat[i]]]));
     for (let i = 0; i < count - width; i++) { if (areas[i] !== areas[i + width]) border++; if (areas[i] !== areas[i + 1]) border++; }
     const mean = [0, 1, 2].map((j) => order.reduce((s, c) => s + plain[c][j] * sizes[c], 0) / count);
+    // The share of areas less than 10 points wide then.
+    const scale = 2 * shown / UNITS, tiny = labels.filter((l) => Math.max(...l.filter((_, i) => i % 3 === 2)) * scale < 10).length / total;
     return {
       drawing: {
-        format: 1, level, width: width * UNITS, height: height * UNITS, palette: shown,
+        format: 1, level, width: width * UNITS, height: height * UNITS, palette: hues,
         // Each line as its first point and then the way to the next.
         lines: lines.map(({ line }) => line.flatMap(([x, y], i) => (i ? [x - line[i - 1][0], y - line[i - 1][1]] : [x, y]))),
         areas: around.map((r, a) => [colourOf[a], r, labels[a]]),
@@ -463,7 +468,7 @@ export class Treatment {
       flat,
       facts: {
         areas: total, colours: order.length, error: error / (count / 3), pieces: raw.count, border: border / Math.sqrt(count) / Math.sqrt(total),
-        spread: Math.sqrt(order.reduce((s, c) => s + apart(plain[c], mean) * sizes[c], 0) / count), light: mean[0],
+        spread: Math.sqrt(order.reduce((s, c) => s + apart(plain[c], mean) * sizes[c], 0) / count), light: mean[0], tiny,
       },
     };
   }

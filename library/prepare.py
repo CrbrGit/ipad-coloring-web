@@ -87,6 +87,9 @@ def suits(facts):
         return f"hardly anything to colour in ({middle['areas']} areas)"
     if middle["spread"] < 10:
         return f"almost the same colour everywhere ({middle['spread']:.0f}, at least 10)"
+    # Areas too narrow for a finger when the whole page is shown.
+    if facts["3"]["tiny"] > 0.25:
+        return f"too many tiny areas ({facts['3']['tiny']:.0%}, at most 25%)"
     return ""
 
 

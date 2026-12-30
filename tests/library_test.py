@@ -144,6 +144,15 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(titles(4000), ["X", "A", "Y", "C", "B"])
         self.assertNotIn("added", (self.output / "catalog.json").read_text())
 
+    def test_what_suits(self):
+        def why(tiny=0.1, **judged):
+            return prepare.suits({"judged": {"error": 5, "pieces": 1000, "spread": 30, "areas": 100} | judged, "3": {"tiny": tiny}})
+        self.assertEqual(why(), "")
+        self.assertIn("tiny", why(tiny=0.3))
+        self.assertIn("detail", why(error=14))
+        self.assertIn("hardly", why(areas=20))
+        self.assertIn("same colour", why(spread=5))
+
     def test_a_new_edition_makes_everything_again(self):
         self.picture("Nature/One.jpg")
         [entry] = self.run_once()[1]
