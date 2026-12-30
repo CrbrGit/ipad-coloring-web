@@ -40,7 +40,6 @@ TYPES = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"} | HEIF
 CATEGORIES = {
     "nature": "nature", "animals": "animals", "animaux": "animals", "cities": "cities", "villes": "cities", "art": "art",
     "space": "space", "espace": "space", "food": "food", "cuisine": "food", "nourriture": "food",
-    "patterns": "patterns", "motifs": "patterns",
 }
 # Marks the files of the second folder; no path below a folder starts like this.
 SECOND = "//"

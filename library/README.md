@@ -36,7 +36,7 @@ With Apache nothing else is needed. If the result should lie elsewhere, use for 
 ## Add pictures
 
 - The first folder is the category, the file name is the title: `Animals/Red fox.jpg`. Folders below that are ignored for the category.
-- `Nature`, `Animals`, `Cities`, `Art`, `Space`, `Food` and `Patterns` (or `Animaux`, `Villes`, `Espace`, `Cuisine`, `Motifs`) are the app's own categories. Any other name, such as `Family`, becomes a new one. Pictures outside a folder appear under "Other".
+- `Nature`, `Animals`, `Cities`, `Art`, `Space` and `Food` (or `Animaux`, `Villes`, `Espace`, `Cuisine`) are the app's own categories. Any other name, such as `Family`, becomes a new one. Pictures outside a folder appear under "Other".
 - The newest pictures come first. Those added together are sorted by category and title.
 - Names a camera gives, such as `IMG_1234`, are not shown as titles.
 - JPEG, PNG, WebP, TIFF and HEIC, up to 200 MB and 150 megapixels. The longest side must have at least 800 pixels and be at most three times the other one.

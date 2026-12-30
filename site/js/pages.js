@@ -14,7 +14,7 @@ import { clock, date, k, language, percent, t } from "./texts.js";
 import { button, choices, confirmed, el, icon, iconButton, inform, sheet, shareFile, toggle } from "./ui.js";
 
 const CATEGORIES = [["all", k("All"), "grid"], ["nature", k("Nature"), "nature"], ["animals", k("Animals"), "animals"], ["cities", k("Cities"), "cities"],
-  ["art", k("Art"), "art"], ["space", k("Space"), "space"], ["food", k("Food"), "food"], ["patterns", k("Patterns"), "patterns"]];
+  ["art", k("Art"), "art"], ["space", k("Space"), "space"], ["food", k("Food"), "food"]];
 /** All line drawings, whatever their folder. */
 const LINES = "*lines";
 let category = "all", unfinishedOnly = false;
