@@ -120,3 +120,17 @@ test("without any picture: says so, tries again, and own pictures work meanwhile
   await page.waitForSelector(`[data-picture="${id(1)}"]`);
   await page.waitForSelector("#daily");
 });
+
+test("an own picture from the version with three drawings each still opens", async (t) => {
+  const { page, problems } = await visit(t);
+  const drawings = [1, 2, 3].map((level) => { const p = catalog.find((c) => c.level === level); return [level, `library/drawings/${p.id}-${level}.bin`]; });
+  await page.evaluate(async ({ drawings, thumb }) => {
+    const { store } = await import("./js/store.js"), bytes = (url) => fetch(url).then((r) => r.arrayBuffer()), all = {};
+    for (const [level, url] of drawings) all[level] = await bytes(url);
+    await store.addPhoto({ id: "my-old", addedAt: Date.now(), thumb: new Blob([await bytes(thumb)]), drawings: all });
+  }, { drawings, thumb: `library/thumbs/${sample}.jpg` });
+  await page.click("#tab-photos");
+  await start(page, "my-old");
+  assert.equal((await saved(page)).level, 2);
+  assert.deepEqual(problems, []);
+});

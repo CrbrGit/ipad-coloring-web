@@ -113,8 +113,8 @@ test("free: any colour, eraser, undo, redo, done", async (t) => {
 });
 
 /** Fills the last three areas. */
-const finish = async (page, options = [1]) => {
-  await start(page, PICTURE, ...options);
+const finish = async (page) => {
+  await start(page, PICTURE);
   for (const { colour, x, y } of (await places(page)).slice(0, 3)) { await page.click(`[data-number="${colour}"]`); await page.mouse.click(x, y); }
   await page.waitForSelector(".palette", { state: "hidden" });
 };
