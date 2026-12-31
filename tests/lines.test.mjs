@@ -1,9 +1,10 @@
 // Line drawings: from the library and as an own picture.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { deflateSync } from "node:zlib";
 import { lineDrawing } from "../site/js/treatment.js";
-import { colourAt, onPage, picturesShown, places, saved, visit } from "./browser.mjs";
+import { catalog, colourAt, onPage, picturesShown, places, samples, saved, visit } from "./browser.mjs";
 import { page as drawn } from "./drawings.mjs";
 
 /** An image file with these pixels. */
@@ -16,8 +17,10 @@ function png({ data, width, height }) {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), part("IHDR", head), part("IDAT", deflateSync(rows)), part("IEND", Buffer.alloc(0))]);
 }
 const { drawing } = lineDrawing(drawn()), PAGE = "p-00000000000000aa", bin = deflateSync(JSON.stringify(drawing)), sheet = png(drawn());
+// The small pictures of a library are always JPEG; which one does not matter here.
+const THUMB = readFileSync(new URL(`thumbs/${catalog[0].id}.jpg`, samples));
 const library = (name) => (name === "catalog.json" ? JSON.stringify({ format: 1, pictures: [{ id: PAGE, version: "0123456789", category: "cities", title: { en: "House" }, level: 0, areas: 14 }] })
-  : name === `drawings/${PAGE}-0.bin` ? bin : name === `thumbs/${PAGE}.jpg` ? sheet : undefined);
+  : name === `drawings/${PAGE}-0.bin` ? bin : name === `thumbs/${PAGE}.jpg` ? THUMB : undefined);
 const near = (a, b) => [1, 3, 5].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 4);
 
 test("a line drawing from the library: found by its category, coloured freely, kept with its lines", async (t) => {
