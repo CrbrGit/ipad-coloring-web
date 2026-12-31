@@ -1,5 +1,7 @@
 # Colouring for the web
 
+**Play it: https://crbrgit.github.io/ipad-coloring-web/**
+
 An iPad colouring app as a web app, usable offline from the Home Screen. It turns illustrations, prints and photos into drawings and tells how difficult each one is. Colour by numbers or freely, also pages of colouring books, own photos, hints, gallery with a replay of each finished drawing, statistics, backup file. English and French. No ads, no purchases, no tracking.
 
 No server code, no build step, no libraries. Apart from its own server the app only connects to GitHub, for the pictures. A sister of the [jigsaw web app](https://github.com/CrbrGit/ipad-jigsaw-web), with the same pictures and the same way of publishing.
@@ -8,6 +10,8 @@ No server code, no build step, no libraries. Apart from its own server the app o
 |---|---|
 
 ## Publish
+
+Every push to `main` that passes the tests is published on GitHub Pages. For a server of your own:
 
 Copy the contents of `site/` (about 5 MB) to any folder of a web server with **HTTPS and a certificate the iPad trusts**, and correct types for `.js` and `.webmanifest` files.
 
