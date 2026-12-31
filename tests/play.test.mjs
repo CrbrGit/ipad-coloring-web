@@ -120,8 +120,7 @@ const finish = async (page) => {
 };
 
 for (const name of ["confetti", "balloons", "fireworks", "stars"]) test(`the end: replay, ${name}, message with the whole picture above it, gallery`, async (t) => {
-  const { page, server, problems, shot } = await visit(t);
-  await page.goto(`${server.url}?nearly-done&show=${name}`);
+  const { page, problems, shot } = await visit(t, { query: `?nearly-done&show=${name}` });
   await finish(page);
   await page.waitForTimeout(2200);
   if (name === "confetti") await shot("replay");
