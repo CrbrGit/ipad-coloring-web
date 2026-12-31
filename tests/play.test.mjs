@@ -119,8 +119,20 @@ const finish = async (page) => {
   await page.waitForSelector(".palette", { state: "hidden" });
 };
 
+test("without animations, a setting, the message comes at once", async (t) => {
+  const { page, server, problems } = await visit(t);
+  await page.click("#tab-settings");
+  await page.click("label:has(#animations)");
+  await page.goto(`${server.url}?nearly-done`);
+  await finish(page);
+  await page.waitForSelector("#done");
+  assert.equal(await page.locator("canvas.show").count(), 0);
+  assert.deepEqual(problems, []);
+});
+
+// Also when the device asks for less motion: only the app's own setting counts.
 for (const name of ["confetti", "balloons", "fireworks", "stars"]) test(`the end: replay, ${name}, message with the whole picture above it, gallery`, async (t) => {
-  const { page, problems, shot } = await visit(t, { query: `?nearly-done&show=${name}` });
+  const { page, problems, shot } = await visit(t, { query: `?nearly-done&show=${name}`, reduced: true });
   await finish(page);
   await page.waitForTimeout(2200);
   if (name === "confetti") await shot("replay");

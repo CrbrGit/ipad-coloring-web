@@ -22,6 +22,7 @@ const fr = {
   "All": "Tout",
   "All %lld areas! That takes real patience.": "Les %lld zones ! Il en faut, de la patience.",
   "Animals": "Animaux",
+  "Animations": "Animations",
   "Areas": "Zones",
   "Areas coloured": "Zones coloriées",
   "Art": "Art",

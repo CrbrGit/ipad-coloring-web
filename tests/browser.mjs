@@ -51,9 +51,9 @@ async function serve(library = sampled, real = false) {
 }
 
 /** `scale: 1` saves half a gigabyte of memory, for long tests that are not about looks. */
-export async function visit(t, { language = "en-GB", query = "", size = { width: 1112, height: 834 }, dark = false, library, scale = 2, real } = {}) {
+export async function visit(t, { language = "en-GB", query = "", size = { width: 1112, height: 834 }, dark = false, reduced = false, library, scale = 2, real } = {}) {
   const server = await serve(library, real);
-  const context = await browser.newContext({ viewport: size, deviceScaleFactor: scale, hasTouch: true, locale: language, colorScheme: dark ? "dark" : "light", acceptDownloads: true });
+  const context = await browser.newContext({ viewport: size, deviceScaleFactor: scale, hasTouch: true, locale: language, colorScheme: dark ? "dark" : "light", reducedMotion: reduced ? "reduce" : "no-preference", acceptDownloads: true });
   const page = await context.newPage(), problems = [], elsewhere = [];
   page.setDefaultTimeout(20_000);
   page.on("pageerror", (e) => problems.push(String(e)));

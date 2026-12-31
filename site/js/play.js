@@ -2,7 +2,7 @@
 import { celebrate, nextShow, SHOWS } from "./celebrate.js";
 import { asJpeg, rendered, Shapes } from "./drawing.js";
 import { forget, isOwn, title } from "./pictures.js";
-import { change, settings, TABLES } from "./settings.js";
+import { calm, change, settings, TABLES } from "./settings.js";
 import { Sheet } from "./sheet.js";
 import { play, prepareSounds } from "./sounds.js";
 import { store } from "./store.js";
@@ -23,7 +23,6 @@ function hex(h, s, l) {
   return `#${f(0)}${f(8)}${f(4)}`;
 }
 const isLight = (colour) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16)); return r * 0.3 + g * 0.59 + b * 0.11 > 150; };
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 export const figure = (value, label) => el("div", { class: "figure" }, el("b", {}, value), el("span", {}, label));
 
 let warned = false;
@@ -108,7 +107,7 @@ function page(game, shapes, small, resolve) {
     update();
     // Not scrollIntoView, which would also move the page in Safari.
     const b = pots.get(key);
-    if (b) palette.scrollTo({ left: b.offsetLeft - (palette.clientWidth - b.offsetWidth) / 2, behavior: calm.matches ? "auto" : "smooth" });
+    if (b) palette.scrollTo({ left: b.offsetLeft - (palette.clientWidth - b.offsetWidth) / 2, behavior: calm() ? "auto" : "smooth" });
   };
   const undo = iconButton("undo", t("Undo"), () => changed(game.undo()), { id: "undo" }), redo = iconButton("redo", t("Redo"), () => changed(game.redo()), { id: "redo" });
   const changed = (area) => { if (area !== null) { sheet.filled(area); save(); update(); } };
@@ -152,6 +151,7 @@ function page(game, shapes, small, resolve) {
     shapes.ink ? null : showPicture,
     iconButton("sliders", t("Options"), () => openMenu(
       toggle(t("Sounds"), null, settings.sounds, (sounds) => { change({ sounds }); prepareSounds(); }, { id: "table-sounds" }),
+      toggle(t("Animations"), null, settings.animations, (animations) => { change({ animations }); sheet.calm = calm(); }, { id: "table-animations" }),
       toggle(t("Show Timer"), null, settings.showTimer, (showTimer) => { change({ showTimer }); time.hidden = !showTimer; }, { id: "show-timer" }),
       tableChoice((value) => { dress(); sheet.setTable(value); })), { id: "options" }),
     iconButton("fit", t("Fit to Screen"), () => sheet.fit(), { id: "fit" })));
@@ -195,10 +195,10 @@ function page(game, shapes, small, resolve) {
       if (game.free) { if (game.colours[area]) pick(game.colours[area]); } else if (game.colours[area] === null) pick(shapes.areas[area].colour);
     },
   });
-  sheet.calm = calm.matches;
+  sheet.calm = calm();
   const nudge = (n) => {
     const b = pots.get(n);
-    palette.scrollTo({ left: b.offsetLeft - (palette.clientWidth - b.offsetWidth) / 2, behavior: calm.matches ? "auto" : "smooth" });
+    palette.scrollTo({ left: b.offsetLeft - (palette.clientWidth - b.offsetWidth) / 2, behavior: calm() ? "auto" : "smooth" });
     b.classList.remove("nudge");
     void b.offsetWidth;
     b.classList.add("nudge");
@@ -217,10 +217,10 @@ function page(game, shapes, small, resolve) {
     const early = performance.now() + 800;
     let skip = () => {};
     on(surface, "pointerdown", () => { if (performance.now() > early) { sheet.skip(); skip(); } });
-    await sheet.replay(calm.matches ? 0 : REPLAY);
+    await sheet.replay(calm() ? 0 : REPLAY);
     if (sheet.closed) return;
     play("finish");
-    if (!calm.matches) {
+    if (!calm()) {
       const canvas = el("canvas", { class: "show" });
       root.append(canvas);
       celebrate(canvas, show);
