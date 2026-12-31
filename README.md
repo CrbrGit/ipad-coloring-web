@@ -2,7 +2,10 @@
 
 An iPad colouring app as a web app, usable offline from the Home Screen. It turns illustrations, prints and photos into drawings and tells how difficult each one is. Colour by numbers or freely, also pages of colouring books, own photos, hints, gallery with a replay of each finished drawing, statistics, backup file. English and French. No ads, no purchases, no tracking.
 
-No server code, no build step, no libraries, no connection to any other server. A sister of the jigsaw web app, with the same pictures and the same way of publishing.
+No server code, no build step, no libraries, no connection to any other server. A sister of the [jigsaw web app](https://github.com/CrbrGit/ipad-jigsaw-web), with the same pictures and the same way of publishing.
+
+| ![The list of drawings](docs/drawings.jpg) | ![A page to colour by numbers](docs/page.jpg) |
+|---|---|
 
 ## Publish
 
@@ -35,3 +38,7 @@ After any change in `site/`, run `scripts/stamp.py`: devices fetch the new versi
 Tests: `scripts/test.sh prepare` once, then `scripts/test.sh`, or `scripts/test.sh play` for one suite. They need only Docker and Python, and run in WebKit, Safari's engine. On GitHub they run at every push.
 
 The app comes without pictures; they are in the server's library. Author, source and licence of each are in its list and in the app, under "About this picture".
+
+## Licence
+
+The code is under the [MIT licence](LICENSE). Pictures are not part of it: each keeps its own licence. Those used by the tests are listed with theirs in `tests/library/catalog.json`.
