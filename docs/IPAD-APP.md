@@ -1,11 +1,11 @@
 # The iPad app
 
-Specification only. Nothing of this is built yet. It should do what the web app does; [SPEC.md](SPEC.md) holds the rules and file formats, this document only what is particular to the app.
+Specification of the [iPad app](https://github.com/CrbrGit/ipad-coloring), written before it was built. It should do what the web app does; [SPEC.md](SPEC.md) holds the rules and file formats, this document only what is particular to the app.
 
 ## Frame
 
 - iPadOS 26 or later. Target: iPad Air 3 (A12, 3 GB memory, 2224 × 1668, 60 Hz).
-- Swift 6, SwiftUI for screens. No packages from others, no ads, purchases or tracking. Network only to the picture library's server; its address is a build setting (`LibraryURL`), kept out of the code.
+- Swift 6, SwiftUI for screens. No packages from others, no ads, purchases or tracking. Network only to the picture library on GitHub; its address is fixed in the app (`LibraryURL`).
 - English and French, other languages see English. Texts from `site/js/texts.js`.
 - Same structure as the jigsaw app: package `ColoringCore` without user interface, app target, `project.yml` for XcodeGen, built by a GitHub workflow that runs only when started by hand.
 

@@ -134,3 +134,32 @@ test("an own picture from the version with three drawings each still opens", asy
   assert.equal((await saved(page)).level, 2);
   assert.deepEqual(problems, []);
 });
+
+test("files that are too large or no drawings are refused, and too many requests end the asking", async (t) => {
+  const real = library(Array.from({ length: 200 }, (_, n) => entry(n))), answers = { large: Buffer.concat([DRAWING, Buffer.alloc(1_000_000)]), page: "<html>" };
+  let answer;
+  const { page, server, problems } = await visit(t, { library: (name) => (answer && name.startsWith("drawings/") ? answers[answer] : real(name)), scale: 1 });
+  await settled(page);
+  const drawings = () => page.evaluate(async () => (await (await caches.open((await caches.keys()).find((n) => n.startsWith("coloring-pictures")))).keys()).length), before = await drawings();
+  await page.click("#tab-drawings");
+  for (answer of ["large", "page"]) {
+    await page.click(".grid .card:has(.away) >> nth=0");
+    await page.waitForSelector(".box[open]");
+    assert.match(await page.textContent(".box"), /not saved on this device/);
+    await page.click('.box [data-answer="true"]');
+  }
+  assert.equal(await drawings(), before, "nothing of it is kept");
+  answer = undefined;
+  await page.click(".grid .card:has(.away) >> nth=0");
+  await page.waitForSelector("#start");
+  // From now on: come back later. The few files under way are the last ones asked for.
+  await page.evaluate(async () => { for (const name of await caches.keys()) if (name.startsWith("coloring-pictures")) await caches.delete(name); });
+  server.state.busy = true;
+  server.asked.length = 0;
+  await page.reload();
+  await page.click("#tab-settings");
+  await page.waitForFunction(() => /Not all drawings/.test(document.querySelector("#offline-status")?.textContent));
+  const asked = server.asked.filter((name) => name.startsWith("library/drawings/")).length;
+  assert.ok(asked >= 1 && asked <= 8, `${asked} asked for`);
+  assert.deepEqual(problems.filter((p) => !/load|429/i.test(p)), []);
+});

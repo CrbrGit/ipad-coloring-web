@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { catalog, onPage, picturesShown, places, saved, site, start, version, visit } from "./browser.mjs";
+import { catalog, onPage, picturesShown, places, saved, siteFile, start, version, visit } from "./browser.mjs";
 
 const [first, other] = catalog.map((p) => p.id);
 const ready = async (page) => { await page.click("#tab-settings"); await page.waitForSelector('#offline-status[data-ready="true"]', { timeout: 60_000 }); };
@@ -38,7 +37,7 @@ test("a new version waits, then replaces the old one, keeps the drawings and lea
   await ready(page);
   const old = version(), next = "abcdef123456";
   await page.evaluate(() => caches.open(`jigsaw-web ${location.origin}/puzzle/ 1234`));
-  server.changed["sw.js"] = readFileSync(`${site}sw.js`, "utf8").replace(old, next);
+  server.changed["sw.js"] = siteFile("sw.js").replace(old, next);
   await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration()).update(); });
   await page.waitForSelector(".banner button");
   assert.ok((await page.textContent("main")).includes(old), "the running version is shown");
@@ -55,7 +54,7 @@ test("a new version waits, then replaces the old one, keeps the drawings and lea
 test("an outdated file is refused and the working version stays", async (t) => {
   const { page, server } = await visit(t);
   await ready(page);
-  const old = readFileSync(`${site}style.css`, "utf8"), hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12), worker = readFileSync(`${site}sw.js`, "utf8");
+  const old = siteFile("style.css"), hash = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12), worker = siteFile("sw.js");
   server.changed["sw.js"] = worker.replace(version(), "abcdef123456").replace(`"style.css": "${hash(old)}"`, `"style.css": "${hash(`${old} `)}"`);
   const state = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.getRegistration(), found = new Promise((resolve) => registration.addEventListener("updatefound", () => resolve(registration.installing), { once: true }));

@@ -1,4 +1,5 @@
-// Finds the pictures to colour in: from the server's library (see library/), or the player's own. Own ones have ids starting with "my-".
+// Finds the pictures to colour in: from the library on the internet (see addresses.js), or the player's own. Own ones have ids starting with "my-".
+import { LIBRARY } from "./addresses.js";
 import { asJpeg, unpack } from "./drawing.js";
 import { store } from "./store.js";
 import { date, language, t } from "./texts.js";
@@ -32,13 +33,27 @@ function checked(content) {
   }));
 }
 
-/** Takes over the server's current list. Returns whether anything changed. Without one, or offline, the last list stays. */
+/** Fetches a file, but never more than `most` bytes, whatever the server sends. An error with `useless` means that asking again would not help. */
+async function download(address, most, patience, options = {}) {
+  const useless = (text) => Object.assign(new Error(`${address}: ${text}`), { useless: true });
+  const response = await fetch(address, { ...options, credentials: "omit", referrerPolicy: "no-referrer", redirect: "error", signal: AbortSignal.timeout(patience) });
+  // Anything but a missing file may pass, such as too many requests: then nothing more is asked for now.
+  if (!response.ok) throw response.status === 404 ? useless(404) : new Error(`${address}: ${response.status}`);
+  const parts = [], reader = response.body.getReader();
+  let size = 0;
+  for (let part; !(part = await reader.read()).done;) {
+    size += part.value.length;
+    if (size > most) { reader.cancel().catch(() => {}); throw useless("too large"); }
+    parts.push(part.value);
+  }
+  return new Blob(parts, { type: options.type ?? "" });
+}
+
+/** Takes over the library's current list. Returns whether anything changed. Without one, or offline, the last list stays. */
 export async function refreshLibrary() {
   let fresh;
   try {
-    const response = await fetch(`${LIST}?now=${Date.now()}`, { cache: "no-store", signal: AbortSignal.timeout(10_000) });
-    if (!response.ok) return false;
-    fresh = checked(await response.json());
+    fresh = checked(JSON.parse(await (await download(`${LIBRARY}catalog.json?now=${Date.now()}`, 5_000_000, 20_000, { cache: "no-store" })).text()));
   } catch { return false; }
   const ids = new Set(fresh.map((p) => p.id)), used = new Set([...await store.games(), ...await store.finished()].map((r) => r.picture));
   const before = [...known.values()];
@@ -54,9 +69,22 @@ try { offer(checked(await (await (await libraryStore()).match(LIST)).json())); }
 export const isOwn = (id) => id.startsWith("my-");
 /** A drawing in progress goes on even if the library does not know its picture any more. */
 export const exists = (id, photos) => !isOwn(id) || photos.some((p) => p.id === id);
-/** The address of a picture's drawing. Its level is 0 for a line drawing, else 1 to 3, by its colours. */
-export const drawingUrl = ({ id, version, level }) => `library/drawings/${id}-${level}.bin?v=${version}`;
-export const thumbUrl = ({ id, version }) => `library/thumbs/${id}.jpg?v=${version}`;
+/** The two kinds of files: their names, and where they are kept on this device. The level of a drawing is 0 for a line drawing, else 1 to 3, by its colours. */
+const KINDS = { drawings: [({ id, level }) => `drawings/${id}-${level}.bin`, pictureStore], thumbs: [({ id }) => `thumbs/${id}.jpg`, libraryStore] };
+const path = (kind, picture) => `${KINDS[kind][0](picture)}?v=${picture.version}`;
+/** The name under which a file is kept on this device. */
+export const nameOf = (kind, picture) => `library/${path(kind, picture)}`;
+export const storeOf = (kind) => KINDS[kind][1]();
+const storedFile = async (kind, picture) => (await (await storeOf(kind))?.match(nameOf(kind, picture)))?.blob();
+/** Fetches a file of a picture and keeps it on this device. With `mustKeep`, a full device is an error. */
+export async function fetchFile(kind, picture, patience, mustKeep = false) {
+  const file = await download(LIBRARY + path(kind, picture), 1_000_000, patience, { type: kind === "thumbs" ? "image/jpeg" : "application/octet-stream" });
+  const content = await file.arrayBuffer(), [first, second] = new Uint8Array(content.slice(0, 2));
+  const usable = kind === "thumbs" ? first === 0xff && second === 0xd8 : await unpack(content).then(() => true, () => false);
+  if (!usable) throw Object.assign(new Error(`${nameOf(kind, picture)} is not usable`), { useless: true });
+  try { await (await storeOf(kind))?.put(nameOf(kind, picture), new Response(file)); } catch (error) { if (mustKeep) throw error; }
+  return file;
+}
 export const title = (id) => (isOwn(id) ? t("My picture") : known.get(id)?.title[language] ?? known.get(id)?.title.en ?? t("Picture"));
 export const photoTitle = (photo) => date(photo.addedAt, { dateStyle: "medium" });
 
@@ -67,8 +95,15 @@ export function urlOf(key, file) {
   return urls.get(key) ?? "";
 }
 export function forget(key) { URL.revokeObjectURL(urls.get(key)); urls.delete(key); }
-/** Address of the small, coloured version. */
-export const thumbnail = (id, photos) => (isOwn(id) ? urlOf(id, photos.find((p) => p.id === id)?.thumb) : known.has(id) ? thumbUrl(known.get(id)) : "");
+/** Address of the small, coloured version of an own picture. */
+export const ownThumbnail = (id, photos) => urlOf(id, photos.find((p) => p.id === id)?.thumb);
+
+/** The small, coloured version of a picture from the library, or null when it is neither stored nor reachable. */
+export async function smallFile(id) {
+  const picture = known.get(id);
+  if (!picture) return null;
+  try { return await storedFile("thumbs", picture) ?? await fetchFile("thumbs", picture, 15_000); } catch { return null; }
+}
 
 /** The drawing of a picture, or null when it is neither stored nor reachable. One fetched for this is stored. */
 export async function drawingOf(id) {
@@ -78,10 +113,8 @@ export async function drawingOf(id) {
       const { drawings } = await store.photo(id);
       return await unpack(drawings[2] ?? Object.values(drawings)[0]);
     }
-    const kept = await pictureStore(), url = drawingUrl(known.get(id)), found = await kept?.match(url), response = found ?? await fetch(url, { signal: AbortSignal.timeout(15_000) });
-    if (!response.ok) throw new Error(`${url}: ${response.status}`);
-    if (kept && !found) await kept.put(url, response.clone()).catch(() => {});
-    return await unpack(await response.arrayBuffer());
+    const picture = known.get(id), file = await storedFile("drawings", picture) ?? await fetchFile("drawings", picture, 15_000);
+    return await unpack(await file.arrayBuffer());
   } catch (error) { console.warn(error); return null; }
 }
 

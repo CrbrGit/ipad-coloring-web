@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { dailyQueue, nextDaily } from "../site/js/days.js";
 import { checkedDrawing, Game } from "../site/js/game.js";
@@ -74,4 +75,11 @@ test("the drawing of the day stays, prefers new pictures, and is planned ahead",
   assert.equal(queue[0], "new");
   assert.equal(queue.length, 20);
   assert.ok(queue.indexOf("p-3") >= 18 || one.picture === "p-3");
+});
+
+test("the app takes pictures from one fixed place, and the page allows no other", async () => {
+  const { LIBRARY } = await import("../site/js/addresses.js");
+  assert.equal(LIBRARY, "https://crbrgit.github.io/ipad-coloring-pictures/");
+  const policy = readFileSync(new URL("../site/index.html", import.meta.url), "utf8").match(/Content-Security-Policy" content="([^"]+)"/)[1];
+  assert.ok(policy.split("; ").includes(`connect-src 'self' ${LIBRARY}`));
 });

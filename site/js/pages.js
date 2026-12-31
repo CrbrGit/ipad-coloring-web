@@ -5,7 +5,7 @@ import { dailyPicture } from "./daily.js";
 import { KEEP_ALL, offline, runningVersion, savePictures } from "./offline.js";
 import { replayOn } from "./sheet.js";
 import { rendered, Shapes } from "./drawing.js";
-import { catalog, decode, drawingOf, exists, forget, ownPicture, photoTitle, storedPictures, thumbnail, title, urlOf } from "./pictures.js";
+import { catalog, decode, drawingOf, exists, forget, isOwn, ownPicture, ownThumbnail, photoTitle, smallFile, storedPictures, title, urlOf } from "./pictures.js";
 import { asFile, figure, tableChoice } from "./play.js";
 import { change, settings } from "./settings.js";
 import { LEVEL_NAMES } from "./setup.js";
@@ -47,10 +47,28 @@ function growingGrid(name, items, create) {
 
 const image = (src) => el("img", { src, alt: "", loading: "lazy", decoding: "async", draggable: false });
 
+const views = new IntersectionObserver((entries) => { for (const { target, isIntersecting } of entries) if (isIntersecting) load(target); }, { rootMargin: "600px" });
+/** Shows a small picture from the library. Those in view do not wait until all are stored. */
+async function load(img) {
+  const file = await smallFile(img.dataset.small);
+  // Without a file it is tried again when it next comes into view.
+  if (!file || img.src) return;
+  views.unobserve(img);
+  const url = URL.createObjectURL(file);
+  img.onload = img.onerror = () => URL.revokeObjectURL(url);
+  img.src = url;
+}
+function small(id, photos) {
+  if (isOwn(id)) return image(ownThumbnail(id, photos));
+  const img = el("img", { alt: "", decoding: "async", draggable: false, "data-small": id });
+  views.observe(img);
+  return img;
+}
+
 /** `src` is a picture of how far it is; without one the card shows, faintly, what it could become. */
 function card(id, name, photos, { src, progress, done, away, extra, ...properties }) {
   return el("button", { type: "button", class: "card", ...properties },
-    el("span", { class: `frame ${src || done ? "" : "pale"}` }, image(src || thumbnail(id, photos)),
+    el("span", { class: `frame ${src || done ? "" : "pale"}` }, src ? image(src) : small(id, photos),
       progress !== undefined ? el("progress", { max: 1, value: progress, "aria-label": t("In progress, %@", percent(progress)) }) : null,
       done ? el("span", { class: "badge", role: "img", "aria-label": t("Finished") }, icon("check")) : null,
       away ? el("span", { class: "badge away", role: "img", "aria-label": t("Loads when opened") }, icon("cloud")) : null),
@@ -77,7 +95,7 @@ export async function drawingsPage({ choose, resume }) {
   };
   fill();
   // The large picture is drawn anew: the small one is not sharp enough for it.
-  const large = daily && image(thumbnail(daily.id));
+  const large = daily && small(daily.id);
   if (daily) drawingOf(daily.id).then((drawing) => { if (drawing) large.replaceWith(rendered(new Shapes(drawing), drawing.areas.map(([c]) => drawing.palette[c]), 2200, false)); }).catch(console.error);
   const open = games.filter((g) => exists(g.picture, photos));
   return el("div", { class: "page" },
@@ -232,6 +250,6 @@ export async function settingsPage({ show }) {
     el("h3", {}, t("Picture Credits")),
     el("div", { class: "list", id: "credits" }, el("p", {}, t("Author, source and licence of a picture are shown before you start colouring it, under “About this picture”.")),
       el("p", {}, t("NASA pictures are used under NASA's media guidelines. NASA does not endorse this app."))),
-    el("p", { class: "note" }, t("No ads, no purchases, no tracking. The app only connects to its own server, to load and update itself; your pictures and drawings stay on this device.")),
+    el("p", { class: "note" }, t("No ads, no purchases, no tracking. The app only connects to its own server, to load and update itself, and to GitHub, for the pictures; your pictures and drawings stay on this device.")),
     version ? el("p", { class: "note" }, t("Version %@", version)) : null);
 }

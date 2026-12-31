@@ -92,7 +92,7 @@ const fr = {
   "NASA pictures are used under NASA's media guidelines. NASA does not endorse this app.": "Les images de la NASA sont utilisées selon ses règles relatives aux médias. La NASA ne cautionne pas cette app.",
   "Nature": "Nature",
   "Navy": "Bleu marine",
-  "No ads, no purchases, no tracking. The app only connects to its own server, to load and update itself; your pictures and drawings stay on this device.": "Aucune publicité, aucun achat, aucun suivi. L'app ne se connecte qu'à son propre serveur, pour se charger et se mettre à jour ; vos images et vos dessins restent sur cet appareil.",
+  "No ads, no purchases, no tracking. The app only connects to its own server, to load and update itself, and to GitHub, for the pictures; your pictures and drawings stay on this device.": "Aucune publicité, aucun achat, aucun suivi. L'app ne se connecte qu'à son propre serveur, pour se charger et se mettre à jour, et à GitHub, pour les images ; vos images et vos dessins restent sur cet appareil.",
   "No finished drawings yet": "Aucun dessin terminé pour l'instant",
   "Not all drawings are saved yet. Open the app again when online.": "Tous les dessins ne sont pas encore enregistrés. Rouvrez l'app avec une connexion.",
   "Not enough free storage to save all drawings": "Espace libre insuffisant pour enregistrer tous les dessins",

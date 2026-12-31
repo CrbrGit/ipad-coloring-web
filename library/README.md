@@ -1,6 +1,6 @@
 # Picture library for the colouring app
 
-You put pictures into a folder. This small container turns each into a drawing and writes the list that the web app reads. The web server only delivers the finished files, so nobody notices when the container is not running. The folder may be the same as the jigsaw's.
+You put pictures into a folder. This small container turns each into a drawing and writes the list that the apps read. The apps take both from the pictures repository on GitHub, where `scripts/publish.sh` puts the finished library, so the container can run on any computer, once: the paths below next to a web app are only an example. The folder may be the same as the jigsaw's.
 
 It runs on AMD and ARM, opens no port and has no network access. It only reads your pictures and never changes them.
 

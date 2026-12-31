@@ -1,4 +1,5 @@
 // Opens the real pages in WebKit, Safari's engine, on a screen like an iPad Air 3. Needs Playwright.
+import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -19,14 +20,22 @@ export const samples = new URL("library/", import.meta.url);
 export const catalog = JSON.parse(readFileSync(new URL("catalog.json", samples))).pictures;
 const sampled = (name) => { const file = new URL(name, samples); return existsSync(file) ? readFileSync(file) : undefined; };
 
-/** Serves the site in a subfolder, as a real server might. `library(name)` gives the content of files in the picture library. `changed` replaces the content of single files, or is a function giving it for the `v` in the address. */
-async function serve(library = sampled) {
+/** The app as tested takes its pictures from the test server instead of GitHub: another addresses.js, and its fingerprint in sw.js. */
+const print = (text) => createHash("sha256").update(text).digest("hex").slice(0, 12), read = (name) => readFileSync(join(site, name), "utf8");
+const ADDRESSES = 'export const LIBRARY = "library/";\n';
+const replaced = { "js/addresses.js": ADDRESSES, "sw.js": read("sw.js").replace(print(read("js/addresses.js")), print(ADDRESSES)) };
+/** A file of the site as the test server gives it. */
+export const siteFile = (name) => replaced[name] ?? read(name);
+
+/** Serves the site in a subfolder, as a real server might. `library(name)` gives the content of files in the picture library. `real` leaves the address as it is: the pictures come from GitHub. `changed` replaces the content of single files, or is a function giving it for the `v` in the address. */
+async function serve(library = sampled, real = false) {
   const changed = {}, asked = [];
   const state = { library };
   const server = createServer((request, response) => {
     const { pathname, searchParams } = new URL(request.url, "http://x"), path = normalize(pathname), name = path.replace(/^\/coloriage\//, "") || "index.html", file = join(site, name);
     asked.push(name);
     if (state.silent) return;
+    if (state.busy && name.startsWith("library/")) { response.writeHead(429).end(); return; }
     if (name.startsWith("library/")) {
       const content = state.library(name.slice(8));
       response.writeHead(content ? 200 : 404, { "content-type": types[extname(name)] }).end(content);
@@ -34,7 +43,7 @@ async function serve(library = sampled) {
     }
     if (!path.startsWith("/coloriage/") || !existsSync(file)) { response.writeHead(404).end(); return; }
     response.writeHead(200, { "content-type": types[extname(file)] });
-    const content = typeof changed[name] === "function" ? changed[name](searchParams.get("v")) : changed[name];
+    const content = typeof changed[name] === "function" ? changed[name](searchParams.get("v")) : changed[name] ?? (real ? undefined : replaced[name]);
     if (content) response.end(content); else createReadStream(file).pipe(response);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -42,8 +51,8 @@ async function serve(library = sampled) {
 }
 
 /** `scale: 1` saves half a gigabyte of memory, for long tests that are not about looks. */
-export async function visit(t, { language = "en-GB", query = "", size = { width: 1112, height: 834 }, dark = false, library, scale = 2 } = {}) {
-  const server = await serve(library);
+export async function visit(t, { language = "en-GB", query = "", size = { width: 1112, height: 834 }, dark = false, library, scale = 2, real } = {}) {
+  const server = await serve(library, real);
   const context = await browser.newContext({ viewport: size, deviceScaleFactor: scale, hasTouch: true, locale: language, colorScheme: dark ? "dark" : "light", acceptDownloads: true });
   const page = await context.newPage(), problems = [], elsewhere = [];
   page.setDefaultTimeout(20_000);

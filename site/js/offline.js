@@ -1,6 +1,6 @@
 // Keeps the app and the drawings on the device. sw.js stores the app itself; the drawings follow one by one.
 import { upcoming } from "./daily.js";
-import { catalog, known, libraryStore, pictureStore, drawingUrl, recent, refreshLibrary, thumbUrl } from "./pictures.js";
+import { catalog, fetchFile, known, nameOf, recent, refreshLibrary, storeOf } from "./pictures.js";
 import { store } from "./store.js";
 import { percent, t } from "./texts.js";
 
@@ -50,17 +50,17 @@ async function wantedPictures() {
   return [...ids].map((id) => known.get(id)).filter((p) => p && !p.gone);
 }
 
-/** Loads what `wanted` (addresses) still misses in a store and removes what is neither wanted nor to be kept. */
-async function sync(kept, wanted, keep, progress) {
-  const missing = new Set(wanted.map((address) => new URL(address, location).href)), keeping = new Set(keep.map((address) => new URL(address, location).href));
+/** Loads the files of `wanted` that this device still misses and removes those neither wanted nor to be kept. */
+async function sync(kind, wanted, keep, progress) {
+  const kept = await storeOf(kind), full = (name) => new URL(name, location).href;
+  const missing = new Map(wanted.map((p) => [full(nameOf(kind, p)), p])), keeping = new Set(["library/catalog.json", ...keep.map((p) => nameOf(kind, p))].map(full));
   for (const { url } of await kept.keys()) if (!missing.delete(url) && !keeping.has(url)) await kept.delete(url);
-  const queue = [...missing];
+  const queue = [...missing.values()];
   let failed = 0;
   progress(queue.length);
   const work = async () => {
-    for (let url; (url = queue.shift());) {
-      const response = await fetch(url);
-      if (response.ok) await kept.put(url, response); else failed++;
+    for (let picture; (picture = queue.shift());) {
+      try { await fetchFile(kind, picture, 60_000, true); } catch (error) { if (!error.useless) throw error; failed++; }
       progress(-1);
     }
   };
@@ -75,13 +75,13 @@ export async function savePictures() {
   if (saving) { again = true; return; }
   saving = true;
   try {
-    const wanted = await wantedPictures(), all = [...known.values()];
+    const wanted = await wantedPictures(), all = [...known.values()], small = all.filter((p) => !p.gone), gone = all.filter((p) => p.gone);
     // Counted in files: the drawings and all small pictures.
-    const total = wanted.length + all.filter((p) => !p.gone).length;
+    const total = wanted.length + small.length;
     let left = 0;
     const progress = (change) => { left += change; if (left > 0) say(t("Saving drawings for offline use: %@", percent(Math.max(0, total - left) / total))); };
-    let failed = await sync(await pictureStore(), wanted.map(drawingUrl), all.filter((p) => p.gone).map(drawingUrl), progress);
-    failed += await sync(await libraryStore(), all.filter((p) => !p.gone).map(thumbUrl), ["library/catalog.json", ...all.filter((p) => p.gone).map(thumbUrl)], progress);
+    let failed = await sync("drawings", wanted, gone, progress);
+    failed += await sync("thumbs", small, gone, progress);
     if (failed) say(t("Not all drawings are saved yet. Open the app again when online."));
     else if (wanted.length === catalog.length) say(t("Ready to play without internet"), true);
     else say(`${t("Ready to play without internet")}. ${t("%lld of %lld drawings are on this device, the others load when you open them.", wanted.length, catalog.length)}`, true);
@@ -92,7 +92,7 @@ export async function savePictures() {
 }
 
 let looked = 0;
-/** Asks the server for new pictures, at most once an hour while the app stays open. */
+/** Asks the library for new pictures, at most once an hour while the app stays open. */
 async function lookForPictures() {
   if (Date.now() - looked < 3_600_000) return;
   looked = Date.now();

@@ -18,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        suite: [treatment rules container, offline library lines, play]
+        # `live` uses the real library on the internet, so only when started by hand.
+        suite: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["treatment rules container", "offline library lines", "play", "live"]' || '["treatment rules container", "offline library lines", "play"]') }}
     timeout-minutes: 12
     env:
       MEMORY: 5g
